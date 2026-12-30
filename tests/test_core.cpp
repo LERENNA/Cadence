@@ -14,6 +14,7 @@
 #include "check.h"
 #include "core/anticheat.h"
 #include "core/bench_analysis.h"
+#include "core/caps.h"
 #include "core/pacer.h"
 #include "core/profile.h"
 #include "core/refresh_model.h"
@@ -503,6 +504,200 @@ TEST(vrr_cap_formula) {
     CHECK_NEAR(vrr_cap_fps(0, Headroom::Fixed, 3), 0, 0);
 }
 
+// ============================================================== display caps
+namespace {
+// A minimal EDID: base block plus one CTA extension holding one data block.
+std::vector<uint8_t> edid_with(std::vector<uint8_t> payload, int tag = 3) {
+    std::vector<uint8_t> e(256, 0);
+    for (int i = 1; i < 7; i++) e[i] = 0xFF;
+    e[128] = 2;
+    e[129] = 3;
+    e[130] = static_cast<uint8_t>(4 + 1 + payload.size());
+    e[132] = static_cast<uint8_t>(tag << 5 | payload.size());
+    std::copy(payload.begin(), payload.end(), e.begin() + 133);
+    return e;
+}
+VrrRange range_of(const std::vector<uint8_t>& e) { return edid_vrr_range(e.data(), e.size()); }
+}  // namespace
+
+TEST(edid_vrr_range_from_real_blocks) {
+    // HDMI Forum blocks as sent by a Samsung S90F (48-144), S95H (48-165) and G95SC (48-240).
+    VrrRange r = range_of(edid_with({0xd8, 0x5d, 0xc4, 0x01, 0x78, 0x80, 0x6b, 0x02, 0x30, 0x90, 0xc3, 0x34, 0x05}));
+    CHECK_NEAR(r.min_hz, 48, 0); CHECK_NEAR(r.max_hz, 144, 0);
+    r = range_of(edid_with({0xd8, 0x5d, 0xc4, 0x01, 0x78, 0x88, 0x6b, 0x02, 0x30, 0xa5, 0xc3, 0x34, 0x05}));
+    CHECK_NEAR(r.max_hz, 165, 0);
+    r = range_of(edid_with({0xd8, 0x5d, 0xc4, 0x01, 0x78, 0x80, 0x5b, 0x02, 0x30, 0xf0, 0xc3, 0x54, 0x1d}));
+    CHECK_NEAR(r.max_hz, 240, 0);
+    // The same TV with VRR switched off in its menu declares no range.
+    CHECK(!range_of(edid_with({0xd8, 0x5d, 0xc4, 0x01, 0x78, 0x80, 0x6b, 0x00, 0x00, 0x00, 0xc3, 0x34, 0x05})).valid());
+    // Above 255 Hz the maximum uses the two extra bits.
+    r = range_of(edid_with({0xd8, 0x5d, 0xc4, 0x01, 0x78, 0x80, 0x6b, 0x02, 0x40 | 48, 0x68}));
+    CHECK_NEAR(r.min_hz, 48, 0); CHECK_NEAR(r.max_hz, 360, 0);
+    // AMD FreeSync block.
+    r = range_of(edid_with({0x1a, 0x00, 0x00, 0x01, 0x01, 0x28, 0x90, 0xe6}));
+    CHECK_NEAR(r.min_hz, 40, 0); CHECK_NEAR(r.max_hz, 144, 0);
+}
+
+TEST(edid_damaged_data_is_safe) {
+    CHECK(!edid_vrr_range(nullptr, 0).valid());
+    std::vector<uint8_t> junk(512, 0xFF);
+    CHECK(!range_of(junk).valid());
+    auto e = edid_with({0xd8, 0x5d, 0xc4, 0x01, 0x78, 0x80, 0x6b, 0x02, 0x30, 0x90});
+    CHECK(!edid_vrr_range(e.data(), 200).valid());  // cut off inside the extension
+    e[130] = 255;                                    // bad offset
+    for (size_t i = 143; i < 256; i++) e[i] = 0x7F;
+    range_of(e);
+}
+
+TEST(cap_options_vrr_and_fixed) {
+    auto v = cap_options({143.988, true, {48, 144}});
+    CHECK(v.size() == 4);
+    CHECK(v[0].best && v[0].mode == Mode::VrrOptimized);
+    CHECK_NEAR(v[0].fps, 138.23, 0.01);
+    CHECK_NEAR(v[1].fps, 120, 0); CHECK_NEAR(v[2].fps, 90, 0); CHECK_NEAR(v[3].fps, 60, 0);
+    v = cap_options({120, true, {48, 120}});
+    CHECK_NEAR(v[0].fps, 116, 1e-9);
+    CHECK_NEAR(cap_options({240, true, {48, 240}})[0].fps, 224, 1e-9);
+    v = cap_options({60, true, {40, 60}});
+    CHECK_NEAR(v[0].fps, 59, 1e-9);
+    CHECK(v.size() >= 2);
+    v = cap_options({143.988, false, {}});
+    CHECK_NEAR(v[0].fps, 143.978, 1e-9);
+    CHECK(v[0].mode == Mode::Precision);
+    CHECK_NEAR(v[1].fps, 71.994, 1e-9);
+    CHECK_NEAR(v[2].fps, 47.996, 1e-9);
+    CHECK(cap_options({0, true, {}}).empty());
+    for (double hz : {60.0, 75.0, 120.0, 144.0, 165.0, 240.0, 360.0})
+        for (bool vrr : {false, true}) {
+            v = cap_options({hz, vrr, {48, hz}});
+            CHECK(!v.empty() && v[0].best);
+            for (size_t i = 1; i < v.size(); i++) CHECK(v[i].fps < v[i - 1].fps && !v[i].best);
+        }
+}
+
+TEST(cap_fit_explains_rates) {
+    const DisplayCaps vrr{143.988, true, {48, 144}}, fixed{143.988, false, {}};
+    int n = 0;
+    CHECK(cap_fit(vrr, 138.23) == CapFit::VrrBest);
+    CHECK(cap_fit(vrr, 100) == CapFit::VrrInRange);
+    CHECK(cap_fit(vrr, 40, &n) == CapFit::VrrRepeated); CHECK(n == 2);
+    CHECK(cap_fit(vrr, 20, &n) == CapFit::VrrRepeated); CHECK(n == 3);
+    CHECK(cap_fit(vrr, 142) == CapFit::VrrCeiling);
+    CHECK(cap_fit(vrr, 200) == CapFit::AboveRefresh);
+    CHECK(cap_fit(fixed, 143.978) == CapFit::EveryRefresh);
+    CHECK(cap_fit(fixed, 72, &n) == CapFit::EveryNth); CHECK(n == 2);
+    CHECK(cap_fit(fixed, 60) == CapFit::Uneven);
+    CHECK(cap_fit(fixed, 200) == CapFit::AboveRefresh);
+    CHECK(cap_fit(fixed, 0) == CapFit::Uncapped);
+}
+
+namespace {
+// Drives SteadyCap with a game that needs `need(t)` seconds per frame.
+struct SteadyRun {
+    SteadyCap cap;
+    double t = 0;
+    uint32_t rng = 77;
+    int changes = 0;
+    double rnd() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return (rng & 0xFFFFFF) / 16777216.0; }
+    // Returns the intervals of the last `keep` seconds.
+    std::vector<double> run(double seconds, const std::function<double(double)>& need, double keep = 5) {
+        std::vector<double> tail;
+        const double end = t + seconds;
+        while (t < end) {
+            const double busy = need(t), interval = std::max(1.0 / cap.fps(), busy);
+            t += interval;
+            changes += cap.on_frame(interval, busy);
+            if (t > end - keep) tail.push_back(interval);
+        }
+        return tail;
+    }
+};
+double sd(const std::vector<double>& v) {
+    double m = 0, s = 0;
+    for (double x : v) m += x / v.size();
+    for (double x : v) s += (x - m) * (x - m) / v.size();
+    return std::sqrt(s);
+}
+}  // namespace
+
+TEST(steady_cap_leaves_a_capable_game_alone) {
+    SteadyRun r;
+    r.cap.configure(138.24, 48);
+    int k = 0;
+    // 5 ms of work, a 30 ms hitch every 200 frames, one 2 s loading pause.
+    r.run(60, [&](double t) { return (t > 30 && t < 30.1) ? 2.0 : (++k % 200 == 0) ? 0.030 : 0.005; });
+    CHECK_NEAR(r.cap.fps(), 138.24, 0);
+    CHECK(r.changes == 0);
+}
+
+TEST(steady_cap_stops_refresh_swings) {
+    SteadyRun r;
+    r.cap.configure(138.24, 48);
+    auto heavy = [&](double) { return (1.0 / 105) * (0.88 + 0.24 * r.rnd()); };  // 94-119 FPS, uncapped by the limiter
+    std::vector<double> swinging;
+    for (int i = 0; i < 500; i++) swinging.push_back(heavy(0));
+    const auto tail = r.run(20, heavy);
+    CHECK(r.cap.fps() > 85 && r.cap.fps() < 101);
+    CHECK(sd(tail) < sd(swinging) * 0.35);
+    // Load gone: back at the target within two minutes.
+    r.run(120, [](double) { return 0.005; });
+    CHECK_NEAR(r.cap.fps(), 138.24, 0);
+}
+
+TEST(steady_cap_does_not_oscillate) {
+    SteadyRun r;
+    r.cap.configure(138.24, 48);
+    // GPU-bound at 100 FPS but reporting little busy time: every raise fails.
+    double hidden = 0.010;
+    std::vector<double> fps;
+    while (r.t < 600) {
+        const double interval = std::max(1.0 / r.cap.fps(), hidden);
+        r.t += interval;
+        r.changes += r.cap.on_frame(interval, 0.004);
+    }
+    CHECK(r.changes < 30);
+    CHECK(r.cap.fps() > 80 && r.cap.fps() < 110);
+}
+
+TEST(steady_cap_avoids_the_frame_repeat_boundary) {
+    // 48 Hz minimum: the cap may rest at or below 44.2 or at or above 52.8, never in between.
+    auto outside = [](double f) { return f <= 48 * 0.92 + 1e-9 || f >= 48 * 1.1 - 1e-9; };
+    for (double natural = 30; natural < 80; natural += 2.5) {
+        SteadyRun r;
+        r.cap.configure(138.24, 48);
+        for (int s = 0; s < 40; s++) {
+            r.run(1, [&](double) { return (1.0 / natural) * (0.96 + 0.08 * r.rnd()); });
+            CHECK(outside(r.cap.fps()));
+        }
+        CHECK(r.cap.fps() < natural * 1.001);   // a rate the game holds
+        CHECK(r.cap.fps() > natural * 0.80);    // without giving away more than it must
+    }
+    // Climbing back crosses the band in one step.
+    SteadyRun r;
+    r.cap.configure(60, 48);
+    r.run(20, [](double) { return 1.0 / 40; });
+    CHECK(r.cap.fps() < 40);
+    r.run(90, [](double) { return 0.004; });
+    CHECK_NEAR(r.cap.fps(), 60, 0);
+    // A target chosen inside the band is the user's decision.
+    r.cap.configure(48, 48);
+    r.run(20, [](double) { return 0.004; });
+    CHECK_NEAR(r.cap.fps(), 48, 0);
+}
+
+TEST(pacer_set_fps_keeps_the_cadence) {
+    SimClock c(Noise::Ideal);  // no injected stalls: only the rate change is under test
+    Pacer p(c);
+    p.configure(cfg(Mode::Precision, Placement::Predictive, 120), 120);
+    run_loop(p, c, 300, [](int) { return 3e6; });
+    p.set_fps(90);
+    Sim s = run_loop(p, c, 300, [](int) { return 3e6; });
+    auto d = diffs_ms(s.present, 2);
+    for (double x : d) CHECK_NEAR(x, 1000.0 / 90, 0.001);
+    CHECK_NEAR(p.stats().effective_fps, 90, 1e-9);
+    CHECK(p.stats().missed == 0);
+}
+
 // ============================================================== stats
 TEST(percentiles_and_summary) {
     std::vector<double> v(100);
@@ -541,6 +736,7 @@ TEST(profiles_roundtrip_and_merge) {
     a.auto_attach = true;
     a.frame_stats = false;
     a.power_optout = false;
+    a.steady = true;
     a.path = "C:\\Games\\My Game\\Game.exe";
     a.args = "-dx12 -windowed";
     set.profiles.push_back(a);
@@ -563,6 +759,7 @@ TEST(profiles_roundtrip_and_merge) {
         CHECK(b->path == "C:\\Games\\My Game\\Game.exe");
         CHECK(b->args == "-dx12 -windowed");
         CHECK(!b->frame_stats && !b->power_optout);
+        CHECK(b->steady);
         CHECK_NEAR(b->effective_fps(144), 140, 1e-9);
     }
     ProfileSet other = ProfileSet::parse("[profile]\nexe=game.exe\nfps=90\n[profile]\nexe=b.exe\n");

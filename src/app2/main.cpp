@@ -1,6 +1,7 @@
-// cadence2.exe - Cadence 2: framepacer-style minimal UI on the Cadence engine.
-// Win32 + Direct3D 11 + Dear ImGui, dark title bar, system tray.
+// cadence.exe - the main Cadence app (Cadence Classic, v1, is src/app).
+// Win32 + Direct3D 11 + Dear ImGui, client-drawn title strip, system tray.
 #include <windows.h>
+#include <windowsx.h>
 #include <d3d11.h>
 #include <dwmapi.h>
 #include <dxgi1_2.h>
@@ -28,8 +29,13 @@ namespace {
 
 constexpr UINT WM_TRAY = WM_APP + 2;
 constexpr UINT ID_TRAY_SHOW = 1, ID_TRAY_EXIT = 2;
+// The window class, mutex and messages keep their Cadence 2 names so this version and any older
+// 2.x copy recognise each other: two running copies would both attach to the same games.
 // Sent by a second launch to the running instance: "show your window" (same path as the tray).
 const UINT WM_SHOW_INSTANCE = RegisterWindowMessageW(L"Cadence2.ShowInstance");
+// Developer instance only: synthetic input for UI tests (never touches the real mouse).
+const UINT WM_DEV_INPUT = RegisterWindowMessageW(L"Cadence.DevInput");
+constexpr UINT_PTR kSizeTimer = 1;
 
 ID3D11Device* g_dev = nullptr;
 ID3D11DeviceContext* g_ctx = nullptr;
@@ -39,6 +45,8 @@ std::unique_ptr<cadence::app2::App2> g_app;
 UINT g_resize_w = 0, g_resize_h = 0;
 bool g_hidden = false, g_quitting = false, g_warp = false;
 float g_scale = 1.0f;
+float g_new_scale = 0;  // set by WM_DPICHANGED, applied between frames
+bool g_dev_instance = false, g_in_frame = false;
 NOTIFYICONDATAW g_nid = {};
 
 void create_rtv() {
@@ -76,14 +84,16 @@ bool create_device(HWND hwnd) {
     return true;
 }
 
-void dark_title_bar(HWND hwnd) {
+void style_frame(HWND hwnd) {
     BOOL dark = TRUE;
     DwmSetWindowAttribute(hwnd, 20 /*DWMWA_USE_IMMERSIVE_DARK_MODE*/, &dark, sizeof dark);
-    COLORREF cap = RGB(32, 32, 32), border = RGB(48, 48, 48);
-    DwmSetWindowAttribute(hwnd, 35 /*DWMWA_CAPTION_COLOR*/, &cap, sizeof cap);  // Windows 11; ignored on 10
+    COLORREF border = RGB(40, 44, 48);
     DwmSetWindowAttribute(hwnd, 34 /*DWMWA_BORDER_COLOR*/, &border, sizeof border);
     int corner = 2;  // DWMWCP_ROUND
     DwmSetWindowAttribute(hwnd, 33 /*DWMWA_WINDOW_CORNER_PREFERENCE*/, &corner, sizeof corner);
+    // One extended row keeps the system shadow and rounded corners on the client-drawn frame.
+    MARGINS m = {0, 0, 1, 0};
+    DwmExtendFrameIntoClientArea(hwnd, &m);
 }
 
 std::wstring exe_path(HMODULE m) {
@@ -130,8 +140,51 @@ void tray_add(HWND hwnd, HINSTANCE inst) {
     g_nid.uCallbackMessage = WM_TRAY;
     g_nid.hIcon = static_cast<HICON>(LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
                                                 GetSystemMetrics(SM_CYSMICON), 0));
-    wcscpy_s(g_nid.szTip, L"Cadence 2 - frame pacing");
+    wcscpy_s(g_nid.szTip, L"Cadence");
     Shell_NotifyIconW(NIM_ADD, &g_nid);
+}
+
+int frame_px(HWND h, int metric) { return GetSystemMetricsForDpi(metric, GetDpiForWindow(h)) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, GetDpiForWindow(h)); }
+
+void render_frame() {
+    if (g_in_frame || !g_app || !g_sc) return;
+    g_in_frame = true;
+    if (g_new_scale > 0) {  // moved to a monitor with another DPI: rebuild fonts at the new size
+        g_scale = g_new_scale;
+        g_new_scale = 0;
+        cadence::ui::apply_theme(g_scale);
+        ImGui_ImplDX11_InvalidateDeviceObjects();
+    }
+    if (g_resize_w) {
+        if (g_rtv) { g_rtv->Release(); g_rtv = nullptr; }
+        g_sc->ResizeBuffers(0, g_resize_w, g_resize_h, DXGI_FORMAT_UNKNOWN, 0);
+        g_resize_w = g_resize_h = 0;
+        create_rtv();
+    }
+    ImGui_ImplDX11_NewFrame();
+    ImGui_ImplWin32_NewFrame();
+    ImGui::NewFrame();
+    g_app->draw();
+    ImGui::Render();
+    const ImVec4 bg = ImGui::ColorConvertU32ToFloat4(cadence::ui::col::bg);
+    const float clear[4] = {bg.x, bg.y, bg.z, 1};
+    g_ctx->OMSetRenderTargets(1, &g_rtv, nullptr);
+    g_ctx->ClearRenderTargetView(g_rtv, clear);
+    ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+    g_sc->Present(1, 0);
+    g_in_frame = false;
+}
+
+void dev_input(WPARAM kind, LPARAM l) {
+    ImGuiIO& io = ImGui::GetIO();
+    const float x = static_cast<float>(GET_X_LPARAM(l)), y = static_cast<float>(GET_Y_LPARAM(l));
+    switch (kind) {
+        case 0: io.AddMousePosEvent(x, y); break;
+        case 1: io.AddMousePosEvent(x, y); io.AddMouseButtonEvent(0, true); io.AddMouseButtonEvent(0, false); break;
+        case 2: io.AddMouseWheelEvent(0, x); break;
+        case 3: io.AddInputCharacter(static_cast<unsigned>(l)); break;
+        case 4: io.AddKeyEvent(static_cast<ImGuiKey>(l), true); io.AddKeyEvent(static_cast<ImGuiKey>(l), false); break;
+    }
 }
 
 LRESULT WINAPI WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
@@ -139,21 +192,70 @@ LRESULT WINAPI WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == taskbar_created) { Shell_NotifyIconW(NIM_ADD, &g_nid); return 0; }  // Explorer restarted
     if (m == WM_SHOW_INSTANCE) { cadence::diag::log("show requested by a second launch"); show_window(h); return 0; }
     cadence::diag::on_message(m, w, l);
+    if (m == WM_DEV_INPUT && g_dev_instance) { dev_input(w, l); return 0; }
+    // Client-drawn frame. Side and bottom borders stay the system's (resizing, snapping, shadow);
+    // only the title bar is replaced.
+    switch (m) {
+        case WM_NCCALCSIZE:
+            if (w) {
+                auto* r = &reinterpret_cast<NCCALCSIZE_PARAMS*>(l)->rgrc[0];
+                const LONG top = r->top;
+                DefWindowProcW(h, m, w, l);
+                r->top = top + (IsZoomed(h) ? frame_px(h, SM_CYSIZEFRAME) : 0);
+                return 0;
+            }
+            break;
+        case WM_NCHITTEST: {
+            const LRESULT def = DefWindowProcW(h, m, w, l);
+            if (def != HTCLIENT || !g_app) return def;
+            POINT p = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+            ScreenToClient(h, &p);
+            const auto hit = g_app->hit_test(p);
+            if (!IsZoomed(h) && p.y < frame_px(h, SM_CYSIZEFRAME) / 2 && hit == cadence::app2::App2::Hit::Drag) return HTTOP;
+            if (hit == cadence::app2::App2::Hit::Maximize) return HTMAXBUTTON;  // shows the Windows 11 snap menu
+            return hit == cadence::app2::App2::Hit::Drag ? HTCAPTION : HTCLIENT;
+        }
+        case WM_NCLBUTTONDOWN:
+            if (g_app) g_app->dismiss_popups();
+            if (w == HTMAXBUTTON) return 0;
+            break;
+        case WM_NCLBUTTONUP:
+            if (w == HTMAXBUTTON) { PostMessageW(h, WM_SYSCOMMAND, IsZoomed(h) ? SC_RESTORE : SC_MAXIMIZE, 0); return 0; }
+            break;
+        case WM_ERASEBKGND:
+            return 1;
+        case WM_ENTERSIZEMOVE:
+            SetTimer(h, kSizeTimer, 16, nullptr);  // the modal move/size loop blocks ours: draw from it
+            break;
+        case WM_EXITSIZEMOVE:
+            KillTimer(h, kSizeTimer);
+            break;
+        case WM_TIMER:
+            if (w == kSizeTimer) { render_frame(); return 0; }
+            break;
+    }
     if (ImGui_ImplWin32_WndProcHandler(h, m, w, l)) return 1;
     switch (m) {
         case WM_SIZE:
-            if (w != SIZE_MINIMIZED) { g_resize_w = LOWORD(l); g_resize_h = HIWORD(l); }
+            if (w != SIZE_MINIMIZED) {
+                g_resize_w = LOWORD(l);
+                g_resize_h = HIWORD(l);
+                if (g_app) g_app->on_resized();
+                if (IsWindowVisible(h)) render_frame();
+            }
             return 0;
         case WM_SHOWWINDOW:
             g_hidden = (w == FALSE);  // however the window gets shown, rendering resumes
             break;
         case WM_GETMINMAXINFO: {
             auto* mm = reinterpret_cast<MINMAXINFO*>(l);
-            mm->ptMinTrackSize = {static_cast<LONG>(470 * g_scale), static_cast<LONG>(420 * g_scale)};
+            const SIZE min = g_app ? g_app->min_size() : SIZE{476, 460};
+            mm->ptMinTrackSize = {static_cast<LONG>(min.cx * g_scale), static_cast<LONG>(min.cy * g_scale)};
             return 0;
         }
         case WM_DPICHANGED: {
             cadence::diag::log("WM_DPICHANGED: dpi %u", LOWORD(w));
+            g_new_scale = LOWORD(w) / 96.0f;
             auto* r = reinterpret_cast<RECT*>(l);
             SetWindowPos(h, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
             return 0;
@@ -171,7 +273,7 @@ LRESULT WINAPI WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             if (LOWORD(l) == WM_LBUTTONUP || LOWORD(l) == WM_LBUTTONDBLCLK) show_window(h);
             else if (LOWORD(l) == WM_RBUTTONUP || LOWORD(l) == WM_CONTEXTMENU) {
                 HMENU menu = CreatePopupMenu();
-                AppendMenuW(menu, MF_STRING, ID_TRAY_SHOW, L"Show Cadence 2");
+                AppendMenuW(menu, MF_STRING, ID_TRAY_SHOW, L"Show Cadence");
                 AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
                 AppendMenuW(menu, MF_STRING, ID_TRAY_EXIT, L"Exit");
                 POINT pt;
@@ -206,13 +308,13 @@ LRESULT WINAPI WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
     const bool start_in_tray = cmdline && wcsstr(cmdline, L"--tray");
-    // --dev-instance: a developer/test copy that runs alongside the user's own Cadence 2 without
+    // --dev-instance: a developer/test copy that runs alongside the user's own copy without
     // touching it - own single-instance lock, window class, settings, profiles file and log.
-    const bool dev = cmdline && wcsstr(cmdline, L"--dev-instance");
+    const bool dev = g_dev_instance = cmdline && wcsstr(cmdline, L"--dev-instance");
     const wchar_t* mutex_name = dev ? L"Local\\Cadence2.App.dev" : L"Local\\Cadence2.App";
     const wchar_t* class_name = dev ? L"Cadence2AppDev" : L"Cadence2App";
     if (dev) cadence::win::set_profiles_path_override(cadence::win::app_data_dir() + L"\\profiles-dev.ini");
-    // Single instance (separate from Cadence v1, so both can be compared).
+    // Single instance (separate from Cadence Classic, so both can be compared).
     HANDLE mtx = CreateMutexW(nullptr, TRUE, mutex_name);
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         HWND other = FindWindowW(class_name, nullptr);
@@ -227,11 +329,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
             if (other) { AllowSetForegroundWindow(ASFW_ANY); PostMessageW(other, WM_SHOW_INSTANCE, 0, 0); }
             return 0;
         }
-        // A different Cadence 2 (older version / other folder) is running, often hidden in the
+        // A different copy (older version / other folder) is running, often hidden in the
         // tray. Without this, launching the new version would silently just poke the old one.
-        std::wstring text = L"Cadence 2 " + their_ver + L" is already running (possibly in the system tray):\n" + theirs +
-                            L"\n\nClose it and start Cadence 2 " + my_ver + L" instead?";
-        if (MessageBoxW(nullptr, text.c_str(), L"Cadence 2", MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) != IDYES) return 0;
+        std::wstring text = L"Cadence " + their_ver + L" is already running (possibly in the system tray):\n" + theirs +
+                            L"\n\nClose it and start Cadence " + my_ver + L" instead?";
+        if (MessageBoxW(nullptr, text.c_str(), L"Cadence", MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) != IDYES) return 0;
         if (HANDLE hp = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, other_pid)) {
             TerminateProcess(hp, 0);
             WaitForSingleObject(hp, 5000);
@@ -240,13 +342,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
         CloseHandle(mtx);
         mtx = CreateMutexW(nullptr, TRUE, mutex_name);
         if (GetLastError() == ERROR_ALREADY_EXISTS) {
-            MessageBoxW(nullptr, L"The other Cadence 2 could not be closed. Exit it from its tray icon and try again.", L"Cadence 2",
+            MessageBoxW(nullptr, L"The other Cadence could not be closed. Exit it from its tray icon and try again.", L"Cadence",
                         MB_ICONWARNING);
             return 0;
         }
     }
     // Only the instance that keeps running owns (and rewrites) the log.
-    cadence::diag::open(cadence::win::app_data_dir() + (dev ? L"\\cadence2-dev.log" : L"\\cadence2.log"));
+    cadence::diag::open(cadence::win::app_data_dir() + (dev ? L"\\cadence-dev.log" : L"\\cadence.log"));
     ImGui_ImplWin32_EnableDpiAwareness();
     WNDCLASSEXW wc = {sizeof(wc), CS_CLASSDC, WndProc, 0, 0, inst, LoadIconW(inst, MAKEINTRESOURCEW(1)), LoadCursorW(nullptr, IDC_ARROW),
                       nullptr, nullptr, class_name, nullptr};
@@ -254,11 +356,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
     RegisterClassExW(&wc);
     POINT pt = {0, 0};
     g_scale = ImGui_ImplWin32_GetDpiScaleForMonitor(MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY));
-    HWND hwnd = CreateWindowExW(0, wc.lpszClassName, dev ? L"Cadence 2 (dev)" : L"Cadence 2", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
-                                static_cast<int>(560 * g_scale), static_cast<int>(520 * g_scale), nullptr, nullptr, inst, nullptr);
-    dark_title_bar(hwnd);
+    HWND hwnd = CreateWindowExW(0, wc.lpszClassName, dev ? L"Cadence (dev)" : L"Cadence", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
+                                static_cast<int>(480 * g_scale), static_cast<int>(720 * g_scale), nullptr, nullptr, inst, nullptr);
+    style_frame(hwnd);
     if (!create_device(hwnd)) {
-        MessageBoxW(hwnd, L"Direct3D 11 is not available.", L"Cadence 2", MB_ICONERROR);
+        MessageBoxW(hwnd, L"Direct3D 11 is not available.", L"Cadence", MB_ICONERROR);
         return 1;
     }
     tray_add(hwnd, inst);
@@ -273,6 +375,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
     ImGui_ImplDX11_Init(g_dev, g_ctx);
 
     g_app = std::make_unique<cadence::app2::App2>(hwnd, dev);
+    const SIZE vs = g_app->view_size();
+    SetWindowPos(hwnd, nullptr, 0, 0, static_cast<int>(vs.cx * g_scale), static_cast<int>(vs.cy * g_scale), SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);  // apply the client-drawn frame
     if (g_app->settings().always_on_top) g_app->set_always_on_top(true);
     if (start_in_tray) g_hidden = true;
     else { ShowWindow(hwnd, show); UpdateWindow(hwnd); }
@@ -283,7 +387,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
     bool running = true;
     while (running) {
         // Hidden in the tray: only wake for messages (auto-attach runs on its own thread).
-        DWORD timeout = g_hidden ? INFINITE : (g_app->wants_animation() ? 33 : 500);
+        DWORD timeout = g_hidden ? INFINITE : (g_app->frame_interval());
         cadence::diag::idle_begin();
         MsgWaitForMultipleObjects(0, nullptr, FALSE, timeout, QS_ALLINPUT);
         cadence::diag::idle_end();
@@ -297,22 +401,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
         g_hidden = !IsWindowVisible(hwnd);  // source of truth: the window itself
         if (g_hidden || IsIconic(hwnd)) { cadence::diag::tick(hwnd, g_hidden, false); continue; }
         cadence::diag::tick(hwnd, g_hidden, true);
-        if (g_resize_w) {
-            if (g_rtv) { g_rtv->Release(); g_rtv = nullptr; }
-            g_sc->ResizeBuffers(0, g_resize_w, g_resize_h, DXGI_FORMAT_UNKNOWN, 0);
-            g_resize_w = g_resize_h = 0;
-            create_rtv();
-        }
-        ImGui_ImplDX11_NewFrame();
-        ImGui_ImplWin32_NewFrame();
-        ImGui::NewFrame();
-        g_app->draw();
-        ImGui::Render();
-        const float clear[4] = {32 / 255.0f, 32 / 255.0f, 32 / 255.0f, 1};
-        g_ctx->OMSetRenderTargets(1, &g_rtv, nullptr);
-        g_ctx->ClearRenderTargetView(g_rtv, clear);
-        ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
-        g_sc->Present(1, 0);
+        render_frame();
     }
     Shell_NotifyIconW(NIM_DELETE, &g_nid);
     g_app.reset();

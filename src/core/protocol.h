@@ -28,6 +28,7 @@ enum ConfigFlags : int32_t {
     kCfgBoostPriority = 1 << 1,
     kCfgNoFrameStats = 1 << 2,    // diagnostic: never call GetFrameStatistics (no display feedback)
     kCfgNoPowerOptOut = 1 << 3,   // diagnostic: keep Windows power throttling (applied at DLL load)
+    kCfgSteady = 1 << 4,          // lower the cap to a rate the game can sustain (SteadyCap)
 };
 
 struct Config {

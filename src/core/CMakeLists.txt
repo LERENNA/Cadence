@@ -7,5 +7,6 @@ add_library(cadence_core STATIC
   anticheat.cpp
   bench_analysis.cpp
   record.cpp
+  caps.cpp
 )
 target_include_directories(cadence_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)

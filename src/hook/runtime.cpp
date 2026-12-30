@@ -91,6 +91,7 @@ void Runtime::inspect(IDXGISwapChain* sc) {
             std::lock_guard lk(disp_mu_);
             display_name_ = di->gdi_name;
             refresh_hz_.store(di->refresh_hz);
+            vrr_min_hz_.store(di->vrr.min_hz);
             std::string n = win::to_utf8(di->gdi_name);
             strncpy_s(st.monitor, n.c_str(), _TRUNCATE);
         }
@@ -123,6 +124,9 @@ void Runtime::reconfigure(IDXGISwapChain* sc) {
     clock_.configure(prof_.wait, fps > 0 ? clock_.freq() / fps : 0.0);
     pacer_.configure(prof_.pacer, fps);
     cal_.configure(prof_.pacer.sync_offset_us);
+    const bool steady = prof_.steady && fps > 0 && prof_.pacer.mode != Mode::RefreshAligned;
+    steady_.configure(steady ? fps : 0.0, vrr_min_hz_.load());
+    last_start_ = 0;
     if (mode_shared_.exchange(static_cast<int32_t>(prof_.pacer.mode)) != static_cast<int32_t>(prof_.pacer.mode))
         SetEvent(wake_.get());  // start/stop the vblank monitor now, not at the next 1 s tick
     if (sc) apply_frame_latency(sc);
@@ -262,6 +266,21 @@ HRESULT Runtime::on_present(IDXGISwapChain* sc, UINT sync_interval, UINT flags, 
     rec.flags |= static_cast<uint16_t>(ft.flags & 0xFF);
     if (flags & DXGI_PRESENT_ALLOW_TEARING) rec.flags |= proto::kRecTearing;
 
+    if (steady_.target() > 0) {
+        if (last_start_) {
+            const double f = clock_.freq();
+            // What the frame cost the game: its own work plus time blocked inside Present.
+            const double busy = static_cast<double>((call - last_release_) + (last_end_ - last_start_)) / f;
+            if (steady_.on_frame(static_cast<double>(start - last_start_) / f, busy)) {
+                pacer_.set_fps(steady_.fps());
+                clock_.configure(prof_.wait, f / steady_.fps());
+            }
+        }
+        last_start_ = start;
+        last_end_ = end;
+        last_release_ = release;
+    }
+
     int64_t wi = s.write_index.load(std::memory_order_relaxed);
     s.ring[static_cast<size_t>(wi % proto::kRingSize)] = rec;
     s.write_index.store(wi + 1, std::memory_order_release);
@@ -281,6 +300,7 @@ void Runtime::maintain() {
                 display_name_ = di->gdi_name;
             }
             if (changed || di->refresh_hz != refresh_hz_.load()) {
+                vrr_min_hz_.store(di->vrr.min_hz);
                 refresh_hz_.store(di->refresh_hz);  // present path reconfigures on next frame
                 std::string n = win::to_utf8(di->gdi_name);
                 strncpy_s(st.monitor, n.c_str(), _TRUNCATE);

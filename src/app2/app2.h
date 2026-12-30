@@ -1,5 +1,9 @@
-// Cadence 2 UI: framepacer-style minimal main window + Windows 11 style settings page.
-// Uses the same engine, profiles file, session and auto-attach watcher as Cadence v1.
+// Cadence main app: a single-surface live view plus a sectioned settings page.
+//   app2.cpp          state, profiles, attach/launch jobs, actions
+//   view_simple.cpp   the default view: one game, one number, one button
+//   view_main.cpp     title strip, advanced view, menus, statistics, notifications
+//   view_settings.cpp settings page
+// Uses the same engine, profiles file, session and auto-attach watcher as Cadence Classic (v1).
 #pragma once
 #include <windows.h>
 #include <atomic>
@@ -12,6 +16,10 @@
 #include "core/record.h"
 #include "win/display.h"
 #include "win/process.h"
+#include "win/handle.h"
+#include "win/vrr.h"
+
+struct ImVec2;
 
 namespace cadence::app2 {
 
@@ -21,10 +29,26 @@ struct AppSettings {
     bool always_on_top = false;
     bool close_to_tray = true;
     bool show_frametime = true, show_display = false, show_latency = true;
-    bool details_open = false;
+    bool stats_open = false;
+    int stats_tab = 0;
     float graph_seconds = 10.0f;
     std::string selected;  // exe of the selected profile
+    bool advanced = false;     // which of the two views is shown
+    int vrr_override = 0;      // 0 automatic, 1 variable refresh, 2 fixed refresh
+    SIZE simple_size = {480, 720}, advanced_size = {940, 680};  // unscaled window sizes
 };
+
+// Shared helpers (app2.cpp)
+double now_s();
+inline std::string u8(const std::wstring& w) { return win::to_utf8(w); }
+std::wstring file_dialog(HWND owner, bool save, const wchar_t* filter, const wchar_t* def_ext, const std::wstring& initial = L"");
+constexpr const wchar_t* kExeFilter = L"Programs (*.exe)\0*.exe\0";
+extern const char* const kModeNames[4];       // index = cadence::Mode
+extern const char* const kPlacementNames[3];  // UI order: front, predictive, back
+Placement placement_from_ui(int i);
+int placement_to_ui(Placement p);
+std::string mode_label(const Profile& p);  // "Precision, predictive"
+std::string display_name(const Profile& p);  // the name, without ".exe" when it is just the file name
 
 class App2 {
 public:
@@ -34,40 +58,79 @@ public:
     void draw();
     void on_watch_event();
     void on_display_change();
-    bool wants_animation() const { return session_ != nullptr || measuring_ || anim_until_ > 0 || job_ != nullptr; }
+    // Milliseconds the main loop may sleep before the next frame.
+    unsigned frame_interval() const;
     const AppSettings& settings() const { return cfg_; }
     void set_always_on_top(bool on);
+    // Title strip hit testing (client pixels), for WM_NCHITTEST.
+    enum class Hit { Client, Drag, Maximize };
+    Hit hit_test(POINT client) const;
+    void dismiss_popups() { dismiss_popups_ = true; }
+    // Window sizes in unscaled pixels; each view remembers its own.
+    SIZE view_size() const { return cfg_.advanced ? cfg_.advanced_size : cfg_.simple_size; }
+    SIZE min_size() const { return cfg_.advanced ? SIZE{620, 460} : SIZE{476, 600}; }
+    void on_resized();
 
 private:
     enum class Page { Main, Settings };
 
-    // pages
+    // view_simple.cpp
+    void draw_simple();
+    void draw_simple_graph(ImVec2 a, ImVec2 b);
+    void draw_display_popup();
+    const win::DisplayInfo* game_display() const;
+    DisplayCaps caps() const;
+    struct VrrStatus { int level; std::string label, detail; };  // level: 0 neutral, 1 ready, 2 on, 3 needs attention
+    VrrStatus vrr_status() const;
+    static unsigned vrr_color(int level);
+    void recommend(Profile& p) const;
+    void set_target(double fps, Mode mode);
+    void changed();  // apply now if the game is connected, otherwise just save
+
+    // view_main.cpp
+    void draw_titlebar();
+    void draw_target_button(float x, float y, float max_w, float align);
     void draw_main();
-    void draw_settings();
-    void draw_top_row();
+    void draw_header(float x, float y, float w);
     void draw_target_popup();
-    void draw_status_line();
-    void draw_warnings();
-    void draw_graph(float height);
-    void draw_details();
-    void settings_game(Profile& p);
+    void draw_presets_popup();
+    float draw_banners(float x, float y, float w);
+    void draw_readouts(float x, float y, float w);
+    void draw_span(float width);
+    void draw_graph(ImVec2 p0, ImVec2 p1);
+    void draw_empty_state(ImVec2 p0, ImVec2 p1);
+    void draw_toolbar(float x, float y, float w);
+    void draw_stats(float x, float y, float w, float h);
+    void draw_toasts();
+    std::string status_text(bool* live);
+    void refresh_stats();
+
+    // view_settings.cpp
+    void draw_settings();
     void settings_pacing(Profile& p);
-    void settings_advanced(Profile& p);
-    void settings_profiles();
+    void settings_game(Profile& p);
+    void settings_timing(Profile& p);
+    void settings_library();
     void settings_display();
     void settings_app();
 
     // actions
-    void apply();
+    void apply(bool quiet = false);
+    void set_view(bool advanced);
     bool applied() const;
+    void sync_fps_box();
     void launch_selected();
-    void attach_to(DWORD pid, const std::wstring& exe);
+    void attach_selected();
     void stop_limiter();
+    void close_session();
+    void browse_for_game();
     void select(int index);
     void select_exe(const std::wstring& exe, DWORD pid_hint);
+    void remove_profile(int index);
     void export_profiles();
     void import_profiles();
     void save_recording();
+    void toggle_autostart();
     void notify(const std::string& msg, int severity = 0);
     void mark_dirty() { dirty_ = true; dirty_at_ = GetTickCount64(); }
     void save_profiles_now();
@@ -76,6 +139,7 @@ private:
     Profile* selected();
     double display_hz() const;
     bool session_matches(const Profile& p) const;
+    bool live() { Profile* p = selected(); return p && session_matches(*p); }
     DWORD running_pid(const Profile& p);
     const std::vector<win::ProcessEntry>& processes();  // snapshot, refreshed at most once a second
     void refresh_picker();
@@ -89,12 +153,14 @@ private:
     bool dev_ = false;
     std::wstring settings_file_;
     Page page_ = Page::Main;
+    int section_ = 0;
     AppSettings cfg_;
     ProfileSet profiles_;
     int sel_ = -1;
     bool dirty_ = false;
     ULONGLONG dirty_at_ = 0;
-    bool start_with_windows_ = false;
+    enum class Autostart { Off, On, OtherCopy };  // OtherCopy: the entry starts a different exe
+    Autostart autostart_ = Autostart::Off;
     std::vector<win::DisplayInfo> displays_;
     bool tearing_ = false;
     std::wstring vrr_setting_;
@@ -115,12 +181,32 @@ private:
         std::string what;
     };
     std::unique_ptr<Job> job_;
-    struct Note { std::string text; int severity; double until; };
+    struct Note { std::string text; int severity; double born, until; int id; };
     std::vector<Note> notes_;
-    double anim_until_ = 0;
+    int note_id_ = 0;
     // FPS box
     double fps_box_ = 60.0;
     int fps_box_for_ = -2;
+    char fps_text_[24] = {};
+    bool fps_editing_ = false;
+    bool open_target_ = false;
+    // Stop remembers the mode, so starting again resumes it.
+    Mode resume_mode_ = Mode::Precision;
+    int resume_for_ = -2;
+    double resume_fps_ = 0;
+    win::VrrMonitor vrr_;
+    // Readouts and statistics, refreshed four times a second (readable, and cheap).
+    struct Live { bool valid = false, has_display = false; double fps = 0, frametime = 0, latency = 0, display = 0; };
+    Live live_;
+    RecordSummary sum_;
+    double stats_at_ = 0;
+    DWORD stats_pid_ = 0;
+    // title strip geometry (client pixels), for hit testing
+    RECT max_btn_ = {};
+    std::vector<RECT> strip_controls_;
+    long strip_h_ = 0;
+    bool dismiss_popups_ = false;
+    int confirm_remove_ = -1;
     // refresh measurement
     std::unique_ptr<win::VBlankMonitor> measure_;
     bool measuring_ = false;

@@ -2,6 +2,7 @@ add_library(cadence_win STATIC
   util.cpp
   waiter.cpp
   display.cpp
+  vrr.cpp
   process.cpp
   shm.cpp
   inject.cpp

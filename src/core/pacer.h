@@ -47,6 +47,8 @@ public:
     // fps: the cap actually applied (for VrrOptimized the caller computes it from the refresh).
     void configure(const PacerConfig& cfg, double fps);
     void reset_grid();
+    // Changes the rate without losing the grid or the learned CPU time.
+    void set_fps(double fps);
     void set_sync_offset_us(double us) { offset_ = us * 1e-6 * clk_.freq(); }
     double sync_offset_us() const { return clk_.to_us(offset_); }
 

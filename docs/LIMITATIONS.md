@@ -53,10 +53,14 @@
   rights.
 - **Photon latency** (input → light) needs hardware such as NVIDIA LDAT or a high-speed camera. It
   is not claimed anywhere.
-- **VRR state.** Windows has no public API that says whether G-SYNC/FreeSync is active. Cadence shows
-  whether the system supports tearing and Windows' own "Variable refresh rate" setting, and the
-  refresh-aligned mode detects a variable vblank cadence. You confirm VRR in the driver panel; the
-  benchmark records what you report (`-GSync on`).
+- **VRR state.** Windows has no public API that says whether G-SYNC/FreeSync is active. On NVIDIA GPUs
+  (driver 525 or later) Cadence asks NVAPI, which reports it per display, not per game: another program using
+  VRR on the same display also counts. Checked on an RTX 4090 with a Samsung S90F, desktop vs. fullscreen game. On
+  AMD and Intel GPUs Cadence knows only the range the display declares in its EDID, and says so.
+- **VRR flicker** is a property of the panel. *Reduce VRR flicker* removes one cause, a swinging frame
+  rate, at the cost of some average FPS. Loading screens, menus and single long hitches can still flicker.
+- **Display line in the graph.** With VRR on, `GetFrameStatistics` times are derived from a fixed refresh
+  grid that no longer exists, so they are not usable. Use the frametime line, or PresentMon.
 
 ## Refresh-aligned mode (experimental)
 

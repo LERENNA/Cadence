@@ -8,6 +8,22 @@
 namespace cadence::win {
 
 // ---------------------------------------------------------------- enumeration
+// EDID of a monitor from its device path "\\?\DISPLAY#MODEL#INSTANCE#{guid}" (read-only registry).
+static VrrRange vrr_range_of(const wchar_t* device_path) {
+    std::wstring p = device_path;
+    if (p.rfind(L"\\\\?\\", 0) == 0) p.erase(0, 4);
+    const size_t guid = p.rfind(L"#{");
+    if (guid == std::wstring::npos) return {};
+    p.resize(guid);
+    for (wchar_t& c : p) if (c == L'#') c = L'\\';
+    BYTE edid[1024];
+    DWORD size = sizeof edid;
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, (L"SYSTEM\\CurrentControlSet\\Enum\\" + p + L"\\Device Parameters").c_str(), L"EDID", RRF_RT_REG_BINARY,
+                     nullptr, edid, &size) != ERROR_SUCCESS)
+        return {};
+    return edid_vrr_range(edid, size);
+}
+
 std::vector<DisplayInfo> enumerate_displays() {
     std::vector<DisplayInfo> out;
     UINT32 np = 0, nm = 0;
@@ -31,7 +47,10 @@ std::vector<DisplayInfo> enumerate_displays() {
         tgt.header.size = sizeof(tgt);
         tgt.header.adapterId = p.targetInfo.adapterId;
         tgt.header.id = p.targetInfo.id;
-        if (DisplayConfigGetDeviceInfo(&tgt.header) == ERROR_SUCCESS) d.monitor = tgt.monitorFriendlyDeviceName;
+        if (DisplayConfigGetDeviceInfo(&tgt.header) == ERROR_SUCCESS) {
+            d.monitor = tgt.monitorFriendlyDeviceName;
+            d.vrr = vrr_range_of(tgt.monitorDevicePath);
+        }
         if (d.monitor.empty()) d.monitor = L"(unnamed monitor)";
         d.adapter = p.sourceInfo.adapterId;
         // Prefer the target mode's exact vSyncFreq; fall back to the path's refresh rate.

@@ -2,7 +2,7 @@ Cadence includes the following third-party software.
 
 ================================================================================
 Dear ImGui v1.91.5 - https://github.com/ocornut/imgui
-Used by cadence.exe and cadence2.exe for the user interface.
+Used by cadence.exe and cadence-classic.exe for the user interface.
 ================================================================================
 
 The MIT License (MIT)

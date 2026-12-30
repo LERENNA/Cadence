@@ -12,11 +12,11 @@ BEGIN
   BEGIN
     BLOCK "040904b0"
     BEGIN
-      VALUE "FileDescription", "Cadence frame pacer"
+      VALUE "FileDescription", "Cadence Classic"
       VALUE "FileVersion", "2.0.0"
-      VALUE "ProductName", "Cadence"
+      VALUE "ProductName", "Cadence Classic"
       VALUE "ProductVersion", "2.0.0"
-      VALUE "OriginalFilename", "cadence.exe"
+      VALUE "OriginalFilename", "cadence-classic.exe"
     END
   END
   BLOCK "VarFileInfo"

@@ -85,6 +85,12 @@ void Pacer::configure(const PacerConfig& cfg, double fps) {
     reset_grid();
 }
 
+void Pacer::set_fps(double fps) {
+    if (fps <= 0.0 || period_ <= 0.0) return;
+    period_ = clk_.freq() / fps;
+    st_.effective_fps = active() ? fps : 0.0;
+}
+
 void Pacer::reset_grid() {
     anchored_ = false;
     aligned_last_ = false;

@@ -1,4 +1,4 @@
-// Diagnostic log for Cadence 2 (%APPDATA%\Cadence\cadence2.log, rewritten at each start).
+// Diagnostic log (%APPDATA%\Cadence\cadence.log, rewritten at each start).
 // Records the display / DPI / window / GPU setup and, for the first minutes, whether frames are
 // rendered and mouse input reaches the app - enough to diagnose "the window doesn't respond" on
 // a tester's machine without guessing.

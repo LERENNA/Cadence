@@ -3,8 +3,8 @@
 1 ICON "../app/cadence.ico"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 2,0,2,0
- PRODUCTVERSION 2,0,2,0
+ FILEVERSION 3,0,0,0
+ PRODUCTVERSION 3,0,0,0
  FILEOS VOS_NT_WINDOWS32
  FILETYPE VFT_APP
 BEGIN
@@ -12,11 +12,11 @@ BEGIN
   BEGIN
     BLOCK "040904b0"
     BEGIN
-      VALUE "FileDescription", "Cadence 2 frame pacer"
-      VALUE "FileVersion", "2.0.2"
-      VALUE "ProductName", "Cadence 2"
-      VALUE "ProductVersion", "2.0.2"
-      VALUE "OriginalFilename", "cadence2.exe"
+      VALUE "FileDescription", "Cadence"
+      VALUE "FileVersion", "3.0.0"
+      VALUE "ProductName", "Cadence"
+      VALUE "ProductVersion", "3.0.0"
+      VALUE "OriginalFilename", "cadence.exe"
     END
   END
   BLOCK "VarFileInfo"

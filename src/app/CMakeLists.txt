@@ -13,5 +13,5 @@ if(MSVC)
 endif()
 
 add_executable(cadence_app WIN32 main.cpp app.cpp session.cpp cadence.rc cadence.manifest)
-set_target_properties(cadence_app PROPERTIES OUTPUT_NAME cadence)
+set_target_properties(cadence_app PROPERTIES OUTPUT_NAME cadence-classic)
 target_link_libraries(cadence_app PRIVATE imgui cadence_win cadence_core d3d11 dxgi dwmapi)

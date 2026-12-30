@@ -38,6 +38,8 @@ void usage() {
         "  --mode M              off | precision | refresh | vrr\n"
         "  --placement P         front | back | predictive          (precision / vrr)\n"
         "  --fps F               target FPS (fractional ok)\n"
+        "  --steady              lower the cap to a rate the game can hold (less VRR flicker)\n"
+        "  --no-steady\n"
         "  --headroom auto|N     vrr: Reflex-style formula or N FPS below the refresh rate\n"
         "  --offset US           refresh: present US microseconds before the vblank\n"
         "  --no-auto-offset      refresh: keep the offset fixed\n"
@@ -84,7 +86,7 @@ bool parse(int argc, wchar_t** argv, Args& a) {
         else if (s == L"--watch") a.watch = true;
         else if (s == L"--wait-exit") a.wait_exit = true;
         else if (s == L"--profile") a.use_profile = true;
-        else if (s == L"--no-auto-offset" || s == L"--boost" || s == L"--no-frame-stats" || s == L"--no-power-optout")
+        else if (s == L"--no-auto-offset" || s == L"--boost" || s == L"--no-frame-stats" || s == L"--steady" || s == L"--no-steady" || s == L"--no-power-optout")
             a.opts.push_back({narrow(s.c_str()), ""});
         else if (s.rfind(L"--", 0) == 0) a.opts.push_back({narrow(s.c_str()), narrow(next().c_str())});
         else if (a.cmd == "analyze" || a.cmd == "ps") a.dir = s;
@@ -110,6 +112,8 @@ bool apply_opts(Profile& p, const Args& a) {
         else if (k == "--min-spin") p.wait.min_spin_us = d;
         else if (k == "--max-spin") p.wait.max_spin_us = d;
         else if (k == "--boost") p.wait.boost_priority = true;
+        else if (k == "--steady") p.steady = true;
+        else if (k == "--no-steady") p.steady = false;
         else if (k == "--no-frame-stats") p.frame_stats = false;
         else if (k == "--no-power-optout") p.power_optout = false;
         else if (k == "--max-frame-latency") p.max_frame_latency = static_cast<int>(d);

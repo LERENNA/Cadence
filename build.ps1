@@ -59,7 +59,7 @@ if ($Package) {
     $b64 = "build\x64-$($Config.ToLower())\bin"
     $b32 = "build\x86-$($Config.ToLower())\bin"
     $items = @()
-    foreach ($f in 'cadence.exe', 'cadence2.exe', 'cadencectl.exe', 'cadence64.dll', 'paceprobe.exe', 'rtssctl.exe') { $items += , @("$b64\$f", "$dist\$f") }
+    foreach ($f in 'cadence.exe', 'cadence-classic.exe', 'cadencectl.exe', 'cadence64.dll', 'paceprobe.exe', 'rtssctl.exe') { $items += , @("$b64\$f", "$dist\$f") }
     foreach ($f in 'cadence32.dll', 'cadence-inject32.exe') { $items += , @("$b32\$f", "$dist\$f") }
     foreach ($f in 'RUN-BENCHMARK.bat', 'README.md') { $items += , @((Join-Path $Root $f), "$dist\$f") }
     Get-ChildItem (Join-Path $Root 'bench') -File | ForEach-Object { $items += , @($_.FullName, "$dist\bench\$($_.Name)") }

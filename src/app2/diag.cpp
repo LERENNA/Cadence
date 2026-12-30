@@ -101,7 +101,7 @@ void startup(HWND hwnd, float scale, IUnknown* dev, bool warp) {
     using RtlGetVersion_t = LONG(WINAPI*)(OSVERSIONINFOW*);
     OSVERSIONINFOW ov = {sizeof(ov)};
     if (auto f = reinterpret_cast<RtlGetVersion_t>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion"))) f(&ov);
-    log("Cadence 2 %s, Windows %lu.%lu build %lu", CADENCE_VERSION, ov.dwMajorVersion, ov.dwMinorVersion, ov.dwBuildNumber);
+    log("Cadence %s, Windows %lu.%lu build %lu", CADENCE_VERSION, ov.dwMajorVersion, ov.dwMinorVersion, ov.dwBuildNumber);
     DPI_AWARENESS_CONTEXT ctx = GetThreadDpiAwarenessContext();
     log("DPI: awareness %d (2 = per-monitor), system dpi %u, window dpi %u, UI scale %.2f",
         static_cast<int>(GetAwarenessFromDpiAwarenessContext(ctx)), GetDpiForSystem(), GetDpiForWindow(hwnd), scale);

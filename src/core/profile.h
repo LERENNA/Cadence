@@ -25,6 +25,7 @@ struct Profile {
     WaitConfig wait;
     Headroom headroom = Headroom::Auto;
     double headroom_fps = 3.0;
+    bool steady = false;        // lower the cap to what the game can sustain (see SteadyCap)
     int max_frame_latency = 0;  // D3D11 only; 0 = leave the game's value alone
     // Diagnostics (A/B testing of the hook's own per-frame side effects).
     bool frame_stats = true;    // sample DXGI frame statistics after Present (display feedback)

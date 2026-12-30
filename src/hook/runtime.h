@@ -7,6 +7,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include "core/caps.h"
 #include "core/pacer.h"
 #include "core/profile.h"
 #include "win/display.h"
@@ -55,6 +56,8 @@ private:
     win::WinWaiter clock_;
     Pacer pacer_{clock_};
     OffsetCalibrator cal_;
+    SteadyCap steady_;
+    Ticks last_start_ = 0, last_end_ = 0, last_release_ = 0;
     std::mutex vb_mu_;  // guards vblank_ (swapped by maintain(), read by the present path)
     std::unique_ptr<win::VBlankMonitor> vblank_;
     win::VBlankSource scan_src_;  // scanline reads on the present thread
@@ -82,6 +85,7 @@ private:
     std::mutex disp_mu_;
     std::wstring display_name_;
     std::atomic<double> refresh_hz_{0.0};
+    std::atomic<double> vrr_min_hz_{0.0};  // lower end of the display's VRR range, 0 = unknown
     std::atomic<HWND> hwnd_shared_{nullptr};
     std::atomic<int32_t> mode_shared_{0};
 };

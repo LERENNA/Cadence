@@ -15,14 +15,39 @@ Modes ([details](docs/MODES.md)):
 | **VRR optimized** | Precision limiter capped below the VRR ceiling (`Hz - Hz²/3600` or N FPS headroom). |
 | **Off** | Uncapped, telemetry only (benchmark baseline). |
 
-## Two apps, same engine
+## The app
+
+`cadence.exe` has two views. Switch at the top of the window at any time.
 
 | | |
 |---|---|
-| **`cadence2.exe` - Cadence 2** | Minimal, framepacer-style window. Pick the game under **Limiting**, type the FPS (0 = uncapped), press **Apply**: it applies live, attaches, or arms auto-attach for the next launch. The live graph shows frametime, latency and (OS-reported) display interval; **Details** holds the full statistics and CSV recording. **☰** opens Windows 11 style settings with every option of v1. It also has a tray icon, *Start with Windows* and *Always on top*. |
-| **`cadence.exe` - Cadence v1** | The original single-window UI: everything on one screen. |
+| **Simple** (default) | Pick a game, pick a frame rate, press **Start**. Cadence reads your display (refresh rate, VRR range, whether VRR is on) and suggests frame rates for it; the first one is the recommendation. Click the number to type any rate, decimals included. |
+| **Advanced** | Everything: pacing modes, wait placement, live graph of frametime / latency / display, percentiles, limiter statistics, session details, CSV recording. |
 
-Both use the same profiles (`%APPDATA%\Cadence\profiles.ini`) and the same in-game DLL. You can use either, but don't run both with auto-attach on for the same game.
+`cadence-classic.exe` is the original v1 window. Both use the same profiles
+(`%APPDATA%\Cadence\profiles.ini`) and the same in-game DLL; don't run both with automatic limiting on
+for the same game.
+
+### Suggested frame rates
+
+- **VRR display:** `Hz - Hz²/3600`, for example 138.23 on 143.99 Hz and 116 on 120 Hz. This is the
+  community-derived rule for the cap NVIDIA Reflex applies with G-SYNC; NVIDIA does not publish a formula.
+- **Fixed refresh:** a hair below the refresh rate, so V-Sync does not build up a queue, then exact halves,
+  thirds and quarters.
+
+### Is VRR on?
+
+The VRR light asks the NVIDIA driver once a second whether a game's frames drive the display, and remembers what it saw
+while the game was in front (switching to another window can end VRR). On AMD and Intel GPUs only the display's VRR
+range is known, and Cadence says so.
+
+### Reduce VRR flicker
+
+OLED panels shift slightly in brightness when their refresh rate changes, which shows as flicker when the frame rate
+swings. With this switch on, Cadence lowers the cap to a rate the game can hold, keeps away from the rate where the
+display starts repeating frames, and raises the cap again when there is room. Measured on the test game with a load that could not reach the
+138 FPS cap (one 12 s run each): frametime SD 1.06 ms without, 0.23 ms with; average 92 vs. 83 FPS. It cannot remove
+flicker in loading screens and menus.
 
 ## Install
 
@@ -35,18 +60,11 @@ Requirements: Windows 10 1803+ or Windows 11, x64. 32-bit games are supported th
 
 ## Use
 
-1. **Add game...** and pick the game's `.exe`, or start the game and use **Attach to running game...**.
-2. Choose a mode and FPS. **Save**.
-3. **Launch** starts the game with Cadence. With *Attach automatically* enabled, Cadence loads itself
-   whenever that game starts, after a 3 s delay so the game can initialise.
-4. The **Live** panel shows:
-   - what the hook sees: API, swap-chain model, the game's V-Sync, the refresh model;
-   - a frametime graph;
-   - avg / median / p95 / p99 / p99.9, SD, pacing deviation, 1% / 0.1% lows, missed deadlines and
-     the limiter's CPU cost. Present timing (application-side) and display timing (OS-reported)
-     are kept in separate columns.
-5. **Apply to running game** changes settings live. **Stop limiter** makes Cadence a pass-through.
-   **Record CSV** saves per-frame data plus a summary.
+1. Start the game, then pick it at the top of the window. The list shows every running program; *Browse for a game*
+   adds one that is not running.
+2. Choose a suggested frame rate or type your own, and press **Start**. Changes apply live.
+3. **Limit automatically** makes Cadence limit the game whenever it runs (3 s after it starts, so it can initialise).
+4. **Stop** makes Cadence a pass-through. **Record** (Advanced) saves per-frame data plus a summary.
 
 Profiles live in `%APPDATA%\Cadence\profiles.ini`. **Import / Export** exchanges them as `.ini`
 files.
@@ -104,7 +122,7 @@ what to report) and `THIRD-PARTY-NOTICES.txt` (Dear ImGui's MIT license, require
 redistributing). It leaves out the benchmark tools.
 
 Layout: `src/core` (platform-independent engine), `src/win` (Windows layer), `src/hook` (in-game
-DLL), `src/app` (GUI), `src/cli`, `src/probe`, `src/rtssctl`, `tests`. Design rationale:
+DLL), `src/app2` (app), `src/app` (classic app), `src/cli`, `src/probe`, `src/rtssctl`, `tests`. Design rationale:
 [docs/DESIGN.md](docs/DESIGN.md). Limitations: [docs/LIMITATIONS.md](docs/LIMITATIONS.md).
 
 ## Troubleshooting
@@ -115,7 +133,9 @@ DLL), `src/app` (GUI), `src/cli`, `src/probe`, `src/rtssctl`, `tests`. Design ra
 | "cannot open the process" / "CreateRemoteThread failed" | The game runs elevated. Run Cadence elevated too, or not the game. |
 | "No DXGI Present seen" | Vulkan/OpenGL/D3D9 game; not supported. |
 | FPS lower than the cap, many "missed deadlines" | The game can't reach the cap (CPU/GPU-bound). Lower the cap. |
+| "VRR not used" | The game runs without VRR. Try fullscreen or borderless, or allow G-SYNC for windowed games in the NVIDIA app. |
 | Refresh-aligned shows "unstable" | VRR is active. Use *VRR optimized*, or disable VRR for that game. |
+| Display line jumps between 0 and high values | VRR is on. Windows reports display times on a fixed refresh grid, so this line is not usable then. |
 | Display column shows "-" | Windows gives no frame statistics for this swap chain (common when windowed). Use the benchmark for display timing. |
 | Stutter with frame generation | The cap applies to generated frames too. Cap at 2× your intended base rate, or use the game's limiter. |
 | Two limiters active | Disable in-game caps, RTSS and framepacer for that game. |

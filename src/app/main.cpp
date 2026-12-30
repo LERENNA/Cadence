@@ -1,4 +1,4 @@
-// cadence.exe - desktop app. Win32 + Direct3D 11 + Dear ImGui.
+// cadence-classic.exe - the original (v1) desktop app. Win32 + Direct3D 11 + Dear ImGui.
 // Renders only while something changes: it blocks in MsgWaitForMultipleObjects when idle,
 // redraws at ~30 Hz while a game is attached (live graph), and stops rendering when minimized.
 #include <windows.h>
@@ -138,7 +138,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     RegisterClassExW(&wc);
     POINT pt = {0, 0};
     float scale = ImGui_ImplWin32_GetDpiScaleForMonitor(MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY));
-    HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"Cadence - frame pacing", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
+    HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"Cadence Classic", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
                                 static_cast<int>(1180 * scale), static_cast<int>(900 * scale), nullptr, nullptr, inst, nullptr);
     if (!create_device(hwnd)) {
         MessageBoxW(hwnd, L"Direct3D 11 is not available.", L"Cadence", MB_ICONERROR);

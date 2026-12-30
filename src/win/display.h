@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include "core/caps.h"
 #include "core/refresh_model.h"
 
 namespace cadence::win {
@@ -17,6 +18,7 @@ struct DisplayInfo {
     int x = 0, y = 0, width = 0, height = 0;
     bool primary = false;
     LUID adapter{};
+    VrrRange vrr;            // range the monitor declares in its EDID, empty if none
 };
 
 std::vector<DisplayInfo> enumerate_displays();
@@ -27,8 +29,7 @@ std::optional<DisplayInfo> display_by_name(const std::wstring& gdi_name);
 bool tearing_supported();
 
 // Windows "Variable refresh rate" graphics setting (HKCU DirectXUserGlobalSettings, read-only):
-// L"on", L"off" or L"default". This is *not* whether G-SYNC/FreeSync is active - Windows has
-// no public API for that.
+// L"on", L"off" or L"default". This is *not* whether G-SYNC/FreeSync is active (see vrr.h).
 std::wstring windows_vrr_setting();
 
 // D3DKMT vblank access for one display output (gdi32 exports).

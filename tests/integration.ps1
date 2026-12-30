@@ -8,28 +8,31 @@ param(
     [string]$Bin = 'build\x64-release\bin',
     [double]$Fps = 60,
     [int]$Seconds = 8,
+    # Name for the test game. Use another one when an installed Cadence auto-attaches paceprobe.exe.
+    [string]$ProbeName = 'paceprobe',
     [string]$Out = ''
 )
 $ErrorActionPreference = 'Stop'
 $Bin = (Resolve-Path $Bin).Path
 $ctl = Join-Path $Bin 'cadencectl.exe'
-$probe = Join-Path $Bin 'paceprobe.exe'
 if (-not $Out) { $Out = Join-Path $env:TEMP "cadence-it-$(Get-Date -Format yyyyMMdd-HHmmss)" }
 New-Item -ItemType Directory -Force $Out | Out-Null
+$probe = Join-Path $Bin 'paceprobe.exe'
+if ($ProbeName -ne 'paceprobe') { $copy = Join-Path $Bin "$ProbeName.exe"; Copy-Item $probe $copy -Force; $probe = $copy }
 $fail = 0
 
-function Stop-Probe { Get-Process paceprobe -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue }
+function Stop-Probe { Get-Process $ProbeName -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $probe } | Stop-Process -Force -ErrorAction SilentlyContinue }
 
 function Run-Case([string]$name, [string[]]$ctlArgs, [string]$probeArgs = '', [scriptblock]$check) {
     Stop-Probe
     Write-Host "== $name" -ForegroundColor Cyan
     $life = $Seconds + 6
-    & $ctl run @ctlArgs -- "$probe" --windowed --seconds $life $probeArgs | Out-Host
+    & $ctl run @ctlArgs -- "$probe" --windowed --seconds $life @($probeArgs -split ' ' -ne '') | Out-Host
     Start-Sleep -Seconds 2
     $csv = Join-Path $Out "$name.csv"
-    $txt = & $ctl record --seconds $Seconds --out $csv --name paceprobe.exe
+    $txt = & $ctl record --seconds $Seconds --out $csv --name "$ProbeName.exe"
     $txt | Out-Host
-    $status = & $ctl status --name paceprobe.exe
+    $status = & $ctl status --name "$ProbeName.exe"
     $status | Out-Host
     if ($check) {
         $ok = & $check ($txt -join "`n") ($status -join "`n")
@@ -48,6 +51,8 @@ Run-Case 'predictive' @('--mode', 'precision', '--placement', 'predictive', '--f
 Run-Case 'back'       @('--mode', 'precision', '--placement', 'back', '--fps', $Fps) '' { param($t, $s) [math]::Abs((Avg $t) - $Fps) -lt 0.05 }
 Run-Case 'baseline-sleep' @('--mode', 'precision', '--placement', 'front', '--wait', 'sleep', '--fps', $Fps) '' { param($t, $s) [math]::Abs((Avg $t) - $Fps) -lt 0.5 }
 Run-Case 'vrr'        @('--mode', 'vrr', '--placement', 'predictive', '--headroom', 'auto') '' { param($t, $s) $s -match 'applied (\d+)' -and [double]$Matches[1] -gt 0 }
+# A game that needs 22 ms per frame under a 60 FPS cap: the cap must drop to a rate it can hold.
+Run-Case 'steady'     @('--mode', 'precision', '--placement', 'predictive', '--steady', '--fps', 60) '--cpu-ms 22 --jitter-ms 2' { param($t, $s) $s -match 'applied ([\d.]+)' -and [double]$Matches[1] -gt 35 -and [double]$Matches[1] -lt 46 }
 Run-Case 'refresh'    @('--mode', 'refresh', '--fps', $Fps) '' { param($t, $s) $s -match 'refresh model: (locked|learning|unstable)' }
 Run-Case 'd3d12-front' @('--mode', 'precision', '--placement', 'front', '--fps', $Fps) '--d3d12' $near
 

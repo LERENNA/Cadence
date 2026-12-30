@@ -96,7 +96,7 @@ about 6 µs in simulation and about 15-25 µs jitter on real hardware.
 
 A precision limiter (any placement) whose cap is derived from the game's monitor:
 
-- **Auto:** `Hz - Hz²/3600` (the formula NVIDIA Reflex uses). That gives 138.24 on 144 Hz and
+- **Auto:** `Hz - Hz²/3600` (the community-derived rule for what NVIDIA Reflex does; NVIDIA publishes no formula). That gives 138.24 on 144 Hz and
   224.0 on 240 Hz.
 - **Fixed:** `Hz - N` (e.g. 3 FPS of headroom).
 
@@ -105,6 +105,19 @@ It recalculates when the game moves to another monitor or the mode changes.
 Optional **D3D11 max frame latency** (`IDXGIDevice1::SetMaximumFrameLatency`) shortens the render
 queue. The game's original value is saved and restored when you set the option back to 0. D3D12
 frame latency belongs to the game (waitable objects) and is not touched.
+
+### Reduce VRR flicker (steady cap)
+
+Works with Precision and VRR optimized. OLED gamma shifts with the refresh rate, so a swinging frame rate
+flickers. The hook watches one-second windows:
+
+- more than 15 % of frames late for two windows: the cap drops to a rate about 88 % of frames can meet;
+- on time, with CPU and Present time to spare: the cap rises 6 % per step. A step that fails doubles the wait
+  before the next try (5 s up to 4 min), so the cap does not oscillate;
+- it never rests between 0.92 and 1.1 x the display's minimum VRR rate. Below that rate the display repeats
+  frames, and crossing the boundary is a jump in refresh. A game at 43 FPS on a 48-144 Hz display is held just
+  below the band, where every frame is shown twice;
+- single hitches and pauses over 250 ms are ignored.
 
 How the other settings interact. Cadence changes **none** of them; it only reports what it sees:
 

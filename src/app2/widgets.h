@@ -1,96 +1,122 @@
-// Fluent-style (Windows 11 dark) widgets drawn with Dear ImGui, for the Cadence 2 UI.
+// Cadence UI toolkit: a small set of flat, animated controls drawn with Dear ImGui.
+//
+// Conventions: ids are separate from visible labels; every control works with the mouse and the
+// keyboard (they are InvisibleButtons underneath, so ImGui draws the focus ring); colours come
+// from ui::col only.
 #pragma once
+#include <functional>
+#include <string>
+#include <vector>
 #include "imgui.h"
 
 namespace cadence::ui {
 
-// Palette
 namespace col {
-constexpr ImU32 bg = IM_COL32(32, 32, 32, 255);          // window
-constexpr ImU32 card = IM_COL32(43, 43, 43, 255);        // settings cards / graph panel
-constexpr ImU32 control = IM_COL32(45, 45, 45, 255);     // buttons, boxes
-constexpr ImU32 control_hover = IM_COL32(52, 52, 52, 255);
-constexpr ImU32 control_down = IM_COL32(39, 39, 39, 255);
-constexpr ImU32 control_on = IM_COL32(62, 62, 62, 255);  // toggled icon button
-constexpr ImU32 border = IM_COL32(58, 58, 58, 255);
-constexpr ImU32 divider = IM_COL32(48, 48, 48, 255);
-constexpr ImU32 text = IM_COL32(255, 255, 255, 255);
-constexpr ImU32 text_dim = IM_COL32(160, 160, 160, 255);
-constexpr ImU32 accent = IM_COL32(52, 211, 153, 255);    // mint (framepacer-like)
-constexpr ImU32 accent_fill = IM_COL32(52, 211, 153, 60);
-constexpr ImU32 accent_text = IM_COL32(16, 24, 20, 255);
-constexpr ImU32 idle_line = IM_COL32(150, 150, 150, 255);
-constexpr ImU32 idle_fill = IM_COL32(150, 150, 150, 40);
-constexpr ImU32 display = IM_COL32(245, 166, 80, 230);
-constexpr ImU32 latency = IM_COL32(96, 165, 250, 230);
-constexpr ImU32 warn = IM_COL32(252, 196, 25, 255);
-constexpr ImU32 error = IM_COL32(255, 99, 99, 255);
-constexpr ImU32 grid = IM_COL32(255, 255, 255, 14);
+constexpr ImU32 bg = IM_COL32(14, 16, 18, 255);          // window
+constexpr ImU32 surface = IM_COL32(24, 27, 30, 255);     // fields, resting buttons
+constexpr ImU32 surface_hi = IM_COL32(34, 38, 42, 255);  // hovered
+constexpr ImU32 popup = IM_COL32(22, 25, 28, 255);
+constexpr ImU32 line = IM_COL32(255, 255, 255, 18);      // hairlines
+constexpr ImU32 grid = IM_COL32(255, 255, 255, 13);
+constexpr ImU32 text = IM_COL32(236, 239, 241, 255);
+constexpr ImU32 dim = IM_COL32(138, 146, 154, 255);      // 6:1 on bg
+constexpr ImU32 faint = IM_COL32(108, 116, 124, 255);    // decoration and disabled only
+constexpr ImU32 accent = IM_COL32(61, 219, 160, 255);    // primary action, "on"
+constexpr ImU32 accent_ink = IM_COL32(6, 20, 14, 255);
+// Graph series. Checked for lightness, contrast on bg and colour-blind separation (all pairs).
+constexpr ImU32 frametime = IM_COL32(31, 184, 138, 255);
+constexpr ImU32 latency = IM_COL32(106, 140, 245, 255);
+constexpr ImU32 display = IM_COL32(222, 133, 40, 255);
+constexpr ImU32 warn = IM_COL32(250, 200, 80, 255);
+constexpr ImU32 error = IM_COL32(255, 107, 107, 255);
 }  // namespace col
 
 // Segoe Fluent Icons / MDL2 code points (UTF-8)
 namespace icon {
-constexpr const char* menu = "\xEE\x9C\x80";        // E700
+constexpr const char* gear = "\xEE\x9C\x93";        // E713
 constexpr const char* pin = "\xEE\x9C\x98";         // E718
-constexpr const char* unpin = "\xEE\x9D\xBA";       // E77A
+constexpr const char* pinned = "\xEE\xA1\x80";      // E840
 constexpr const char* back = "\xEE\x9C\xAB";        // E72B
 constexpr const char* add = "\xEE\x9C\x90";         // E710
+constexpr const char* minus = "\xEE\x9C\xB8";       // E738
 constexpr const char* del = "\xEE\x9D\x8D";         // E74D
 constexpr const char* play = "\xEE\x9D\xA8";        // E768
-constexpr const char* stop = "\xEE\x9C\x9A";        // E71A
 constexpr const char* refresh = "\xEE\x9C\xAC";     // E72C
 constexpr const char* down = "\xEE\x9C\x8D";        // E70D
-constexpr const char* up = "\xEE\x9C\x8E";          // E70E
-constexpr const char* right = "\xEE\x9D\xAC";       // E76C
-constexpr const char* folder = "\xEE\xA3\xA5";      // E8E5
-constexpr const char* import_ = "\xEE\xA2\xB5";     // E8B5
-constexpr const char* export_ = "\xEE\xB7\xA1";     // EDE1
-constexpr const char* record = "\xEE\x9F\x88";      // E7C8
-constexpr const char* game = "\xEE\x9F\xBC";        // E7FC
+constexpr const char* folder = "\xEE\xA0\xB8";      // E838
+constexpr const char* import_ = "\xEE\xA2\x96";     // E896 (download)
+constexpr const char* export_ = "\xEE\xA2\x98";     // E898 (upload)
 constexpr const char* info = "\xEE\xA5\x86";        // E946
 constexpr const char* warning = "\xEE\x9E\xBA";     // E7BA
-constexpr const char* monitor = "\xEE\x9F\xB4";     // E7F4
-constexpr const char* shield = "\xEE\xA0\xBD";      // E83D
 constexpr const char* link = "\xEE\x9C\x9B";        // E71B
-constexpr const char* check = "\xEE\xA3\xBB";       // E8FB
+constexpr const char* check = "\xEE\x9C\xBE";       // E73E
+constexpr const char* search = "\xEE\x9C\xA1";      // E721
+constexpr const char* stats = "\xEE\xA7\x92";       // E9D2
+constexpr const char* more = "\xEE\x9C\x92";        // E712
+constexpr const char* win_min = "\xEE\xA4\xA1";     // E921
+constexpr const char* win_max = "\xEE\xA4\xA2";     // E922
+constexpr const char* win_restore = "\xEE\xA4\xA3"; // E923
+constexpr const char* win_close = "\xEE\xA2\xBB";   // E8BB
 }  // namespace icon
 
+// (Re)builds fonts and style for a UI scale. Call again when the DPI changes.
 void apply_theme(float scale);
-float S();  // current UI scale
+float S();
 
-// Square icon button (glyph from the icon font). `on` draws the toggled state.
-bool IconButton(const char* id, const char* glyph, bool on = false, const char* tip = nullptr);
-// Square button with a drawn Windows logo (no reliable glyph in the icon fonts).
-bool WindowsButton(const char* id, bool on, const char* tip);
-// Standard / accent buttons.
-bool Button(const char* label, float width = 0, bool enabled = true);
-bool AccentButton(const char* label, float width = 0, bool enabled = true);
-// Flat text button (link style) with an optional trailing chevron.
-bool LinkButton(const char* label, bool chevron = true);
-// Fluent toggle switch (no label). Returns true when toggled.
-bool Toggle(const char* id, bool* v, bool enabled = true);
-// Segmented control. Returns true when the selection changed.
-bool Segmented(const char* id, int* sel, const char* const* items, int n, float width = 0);
-// Chip used as a graph legend toggle.
-bool LegendChip(const char* label, ImU32 color, bool* on);
+// ---- animation. Values ease towards their target; begin_frame() resets the "still moving" flag.
+void begin_frame();
+bool animating();
+float approach(ImGuiID id, float target, float speed = 18.0f);
+ImU32 mix(ImU32 a, ImU32 b, float t);
+ImU32 alpha(ImU32 c, float a);  // multiplies the colour's alpha
 
-// Settings card: title + description on the left, a control on the right.
-// Usage: if (CardRow("Title", "Description", width_of_control)) { ...control...; } EndCardRow();
-void BeginCardRow(const char* title, const char* desc, float control_width);
-void EndCardRow();
-// Plain card container for free-form content.
-void BeginCard(const char* id);
-void EndCard();
-// Section header (small, dim, semibold).
-void SectionHeader(const char* text);
-// InfoBar (severity 0 info, 1 warning, 2 error).
-void InfoBar(int severity, const char* text);
-// Small helper: dim text.
-void TextDim(const char* fmt, ...);
-void HelpTip(const char* text);
-
+// ---- fonts
+ImFont* body();
+ImFont* small_();
 ImFont* semibold();
-ImFont* large();
+ImFont* title();
 ImFont* icons();
+ImFont* num_xl();  // hero readout
+ImFont* num_l();   // secondary readouts
+ImFont* num_m();   // fields, table values
+
+// ---- drawing helpers (window draw list)
+ImVec2 measure(ImFont* f, const char* s);
+void text_at(ImVec2 p, ImFont* f, ImU32 c, const char* s);
+// Clips with an ellipsis at max_w. Returns the drawn width.
+float text_fit(ImVec2 p, float max_w, ImFont* f, ImU32 c, const char* s);
+void hline(ImVec2 p, float w, ImU32 c = col::line);
+void fill_under(ImDrawList* dl, const std::vector<ImVec2>& pts, float bottom, float ref_y, ImU32 top_col);
+
+// ---- controls
+enum class Kind { Primary, Plain, Ghost, Danger };
+// glyph may be null; label may be null (icon only). size 0 = automatic.
+bool Button(const char* id, const char* glyph, const char* label, Kind kind, ImVec2 size = ImVec2(0, 0), bool enabled = true);
+float button_width(const char* glyph, const char* label);
+// Ghost button with a trailing chevron that opens a menu.
+bool MenuButton(const char* id, const char* label, bool open);
+bool Toggle(const char* id, bool* v, bool enabled = true);
+bool Segmented(const char* id, int* sel, const char* const* items, int n, float width = 0);
+// Text tabs with an underline.
+bool Tabs(const char* id, int* sel, const char* const* items, int n);
+struct Option { const char* title; const char* desc; };
+// Vertical list of choices with descriptions (used in menus and settings).
+bool Options(const char* id, int* sel, const Option* items, int n, float width);
+// Full-width list row. right/sub may be null. dot = running marker.
+bool ListRow(const char* id, const char* title, const char* sub, const char* right, bool selected, bool dot, float width, float height = 0, bool dot_slot = true);
+// Number field with a unit and - / + buttons. Returns true when the value changed.
+bool NumberField(const char* id, double* v, double step, const char* fmt, const char* unit, float width, bool enabled = true);
+// True in the frame Enter was pressed in the last NumberField.
+bool number_committed();
+bool TextField(const char* id, char* buf, size_t n, float width, const char* hint = nullptr);
+bool Slider(const char* id, float* v, float lo, float hi, float width);
+
+// ---- settings layout
+void Heading(const char* title, const char* desc = nullptr);
+// Title + description on the left, control on the right, hairline below.
+void Row(const char* title, const char* desc, float control_w, const std::function<void()>& control, float control_h = 0);
+void Note(int severity, const char* text);  // 0 info, 1 warning, 2 error
+void Dim(const char* fmt, ...);
+void Tip(const char* text);  // tooltip for the previous item
 
 }  // namespace cadence::ui

@@ -24,7 +24,7 @@ New-Item -ItemType Directory -Force $stage, (Join-Path $stage 'docs') | Out-Null
 $b64 = Join-Path $Root 'build\x64-release\bin'
 $b32 = Join-Path $Root 'build\x86-release\bin'
 $files = @(
-    @("$b64\cadence2.exe", 'cadence2.exe'), @("$b64\cadence.exe", 'cadence.exe'), @("$b64\cadencectl.exe", 'cadencectl.exe'),
+    @("$b64\cadence.exe", 'cadence.exe'), @("$b64\cadence-classic.exe", 'cadence-classic.exe'), @("$b64\cadencectl.exe", 'cadencectl.exe'),
     @("$b64\cadence64.dll", 'cadence64.dll'), @("$b32\cadence32.dll", 'cadence32.dll'),
     @("$b32\cadence-inject32.exe", 'cadence-inject32.exe'),
     @("$Root\release\TESTERS.md", 'TESTERS.md'), @("$Root\release\THIRD-PARTY-NOTICES.txt", 'THIRD-PARTY-NOTICES.txt'),

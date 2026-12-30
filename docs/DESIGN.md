@@ -82,9 +82,9 @@ This is an estimate, labelled as such. It is never presented as scanout control.
   latency belongs to the game (waitable objects); not changed.
 - **VRR (G-SYNC/FreeSync):** below the ceiling the panel refreshes when a frame arrives; there
   is no refresh cycle to align to, so the right tool is a precise cap a few FPS below the
-  ceiling. No public Windows API reports whether VRR is active; Cadence reports *tearing
-  support*, the Windows "Variable refresh rate" setting, and the vblank-cadence heuristic,
-  and asks the user to confirm in the driver panel.
+  ceiling. No public Windows API reports whether VRR is active; the app asks NVAPI
+  (`NvAPI_Disp_GetVRRInfo`) on NVIDIA GPUs and otherwise knows only the EDID range. It never
+  loads NVAPI inside the game.
 - **Frame generation (DLSS-FG via Streamline, FSR3):** the hook sees the final output stream.
   The cap then applies to output frames. Detected by module name and reported.
 - **Reflex:** cannot be legitimately added to a game from outside. If a game has Reflex, Cadence
@@ -146,7 +146,8 @@ src/core     platform-independent C++20: pacer, predictor, refresh model, stats,
 src/win      Windows layer: RAII handles, waiter, display/vblank, process + anti-cheat scan,
              injector, shared-memory protocol
 src/hook     cadence64.dll / cadence32.dll — DXGI hooks, uses core + win
-src/app      cadence.exe — Win32 + Dear ImGui GUI (profiles, live graph, diagnostics)
+src/app2     cadence.exe — the main app, Win32 + Dear ImGui (simple and advanced view, settings)
+src/app      cadence-classic.exe — the v1 GUI; its session/watcher code is shared with app2
 src/cli      cadencectl.exe — scripting / benchmark CLI (run, attach, set, status, record, analyze)
 src/probe    paceprobe.exe — deterministic D3D11 test load for benchmarks
 src/rtssctl  rtssctl.exe — sets RTSS's limit for automated comparisons

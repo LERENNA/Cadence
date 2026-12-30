@@ -1,7 +1,11 @@
-# Cadence 3.0.0 - tester guide
+# Cadence 3.0.1 - tester guide
 
 Thanks for testing! Cadence is a frame limiter for Windows that focuses on **even frame pacing**
 (consistent frametimes) rather than maximum FPS, like RTSS or framepacer. This is a test build.
+
+**New in 3.0.1:**
+- **Single-player games that ship with anti-cheat now work**, for example GTA V story mode, as long as the
+  anti-cheat is not running. Cadence asks once per game.
 
 **New in 3.0.0:**
 - **New design with two views.** *Simple* (default): game, frame rate, Start. *Advanced*: all graphs,
@@ -12,7 +16,7 @@ Thanks for testing! Cadence is a frame limiter for Windows that focuses on **eve
 - **VRR light.** Shows whether G-SYNC is really on in your game (NVIDIA only for now).
 - **Reduce VRR flicker.** Keeps the frame rate at a level the game can hold.
 - **The program is now `cadence.exe`.** Your games and settings from 2.x are kept. If an older Cadence is
-  still running, 3.0.0 asks to close it.
+  still running, the new one asks to close it.
 
 ## Requirements
 
@@ -37,9 +41,12 @@ me which antivirus did it.
 
 ## ⚠️ Anti-cheat
 
-**Only use Cadence in single-player / offline games.** Cadence refuses to load into games it
-recognises as protected (Easy Anti-Cheat, BattlEye, Vanguard, FACEIT, VAC trusted mode, …), but
-don't rely on that check for online games.
+**Only use Cadence in single-player / offline games.** It refuses to load while anti-cheat is running. To use
+it in a story mode, start the game with the anti-cheat turned off:
+- **GTA V:** add `-nobattleye` to the launch options (Steam/Epic), or switch BattlEye off in the Rockstar launcher.
+
+Never go online while Cadence is active, you could be banned. Close the game first, and turn the anti-cheat back on
+for online play.
 
 ## Quick start
 

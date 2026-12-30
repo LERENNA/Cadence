@@ -91,9 +91,9 @@ cadencectl displays                                 (refresh rates + measured vb
 
 ## Safety
 
-- Cadence never injects into games protected by anti-cheat (EAC, BattlEye, Vanguard, FACEIT, ACE, …).
-  It checks modules, game folders, the launcher and a list of protected titles, and refuses. There
-  is no override.
+- **Anti-cheat:** Cadence never loads into a game while its anti-cheat (EAC, BattlEye, Vanguard, …) is running, and
+  there is no override. A game that only has it installed, such as GTA V in story mode with BattlEye off, works after
+  you confirm once that you play it in single player. Never go online with Cadence active.
 - No game files, registry, driver or global Windows settings are changed.
 - The optional D3D11 frame-latency override is restored when you switch it off.
 
@@ -129,7 +129,7 @@ DLL), `src/app2` (app), `src/app` (classic app), `src/cli`, `src/probe`, `src/rt
 
 | Symptom | Cause / fix |
 |---|---|
-| "Refused: …anti-cheat…" | Protected game. Use the game's own limiter or the driver's. |
+| "BattlEye is running…" (or another anti-cheat) | Start the game with it turned off. GTA V: `-nobattleye` in the launch options, or the switch in the Rockstar launcher. Online: use the game's or the driver's limiter. |
 | "cannot open the process" / "CreateRemoteThread failed" | The game runs elevated. Run Cadence elevated too, or not the game. |
 | "No DXGI Present seen" | Vulkan/OpenGL/D3D9 game; not supported. |
 | FPS lower than the cap, many "missed deadlines" | The game can't reach the cap (CPU/GPU-bound). Lower the cap. |

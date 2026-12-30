@@ -200,7 +200,7 @@ void App2::on_resized() {
 
 void App2::notify(const std::string& msg, int severity) {
     std::erase_if(notes_, [&](auto& n) { return n.text == msg; });  // repeat = refresh, not a second toast
-    notes_.push_back({msg, severity, now_s(), now_s() + (severity ? 10.0 : 4.0), ++note_id_});
+    notes_.push_back({msg, severity, now_s(), now_s() + (severity ? 14.0 : 4.0), ++note_id_});
     if (notes_.size() > 3) notes_.erase(notes_.begin());
     diag::log("message (%d): %s", severity, msg.c_str());
 }
@@ -275,6 +275,7 @@ void App2::refresh_picker() {
 
 void App2::on_watch_event() {
     for (auto& ev : watcher_->take_events()) {
+        if (ev.result.needs_confirm) { ask_exe_ = u8(ev.exe); ask_product_ = ev.result.anticheat; continue; }
         notify(u8(ev.message), ev.attached ? 0 : 2);
         if (ev.attached && !session_) {
             session_ = std::make_unique<app::Session>(std::move(ev.result), ev.exe);
@@ -395,6 +396,7 @@ void App2::poll_job() {
     std::unique_ptr<Job> j = std::move(job_);
     diag::set_action("");
     win::InjectResult& r = j->result;
+    if (r.needs_confirm) { ask_exe_ = u8(j->exe); ask_product_ = r.anticheat; return; }
     if (!r.ok) { notify(u8(r.error), 2); return; }
     notify((j->launch ? "Started " : "Attached to ") + u8(j->exe) + (r.error.empty() ? "" : " - " + u8(r.error)));
     watcher_->forget(r.pid);
@@ -448,8 +450,7 @@ void App2::browse_for_game() {
     if (f.empty()) return;
     select_exe(win::file_name_of(f), 0);
     if (Profile* p = selected(); p && p->path.empty()) { p->path = u8(f); buf_for_ = -2; save_profiles_now(); }
-    ScanVerdict v = win::scan_executable(f);
-    if (v.protected_game) notify("Protected game. Cadence will refuse to load into it: " + v.reason, 2);
+    if (const ScanVerdict v = win::scan_executable(f); v.blocked()) notify(v.reason, 2);
 }
 
 void App2::remove_profile(int i) {
@@ -480,7 +481,7 @@ void App2::select_exe(const std::wstring& exe, DWORD pid_hint) {
         profiles_.profiles.push_back(np);
         p = &profiles_.profiles.back();
         ScanVerdict v = pid_hint ? win::scan_process(pid_hint) : win::scan_executable(win::to_wide(np.path));
-        if (v.protected_game) notify("Protected game. Cadence will refuse to load into it: " + v.reason, 2);
+        if (v.blocked()) notify(v.reason, 2);
         save_profiles_now();
     }
     select(static_cast<int>(p - profiles_.profiles.data()));

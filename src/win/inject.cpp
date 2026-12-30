@@ -89,11 +89,26 @@ static std::wstring check_bitness(bool wow64) {
     return {};
 }
 
+// Anti-cheat starts with or before its game; after this long a scan can be trusted.
+static constexpr double kSettleSeconds = 12.0;
+
 InjectResult attach(DWORD pid, const Profile& profile) {
     InjectResult r;
     r.pid = pid;
     ScanVerdict v = scan_process(pid);
-    if (v.protected_game) { r.error = L"Refused: " + to_wide(v.reason); return r; }
+    if (v.level == AntiCheat::Installed) {
+        if (!profile.single_player) {
+            r.needs_confirm = true;
+            r.anticheat = v.product;
+            r.error = to_wide(v.reason) + L" Confirm in Cadence that you use this game for single player.";
+            return r;
+        }
+        // A game that has just started may not have started its anti-cheat yet: look again later.
+        const double age = process_age_s(pid);
+        if (age >= 0 && age < kSettleSeconds) Sleep(static_cast<DWORD>((kSettleSeconds - age) * 1000));
+        v = scan_process(pid);
+    }
+    if (v.blocked()) { r.error = to_wide(v.reason); return r; }
     auto wow = is_wow64(pid);
     if (!wow) { r.error = L"cannot query the process: " + error_text(GetLastError()); return r; }
     if (auto e = check_bitness(*wow); !e.empty()) { r.error = e; return r; }
@@ -148,7 +163,13 @@ InjectResult launch(const std::wstring& exe, const std::wstring& args, const std
                     const Profile& profile) {
     InjectResult r;
     ScanVerdict v = scan_executable(exe);
-    if (v.protected_game) { r.error = L"Refused: " + to_wide(v.reason); return r; }
+    if (v.blocked()) { r.error = to_wide(v.reason); return r; }
+    if (v.level == AntiCheat::Installed) {
+        // Cadence would be inside the game before anyone can tell whether anti-cheat will start.
+        r.error = L"This game comes with " + to_wide(v.product) + L", so Cadence does not start it. Start it yourself with " +
+                  to_wide(v.product) + L" turned off, then press Start here.";
+        return r;
+    }
 
     std::wstring cmd = L"\"" + exe + L"\"" + (args.empty() ? L"" : L" " + args);
     std::vector<wchar_t> buf(cmd.begin(), cmd.end());

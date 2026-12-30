@@ -38,6 +38,8 @@ void usage() {
         "  --mode M              off | precision | refresh | vrr\n"
         "  --placement P         front | back | predictive          (precision / vrr)\n"
         "  --fps F               target FPS (fractional ok)\n"
+        "  --single-player       you use this game for single player: load although anti-cheat is\n"
+        "                        installed. It must not be running.\n"
         "  --steady              lower the cap to a rate the game can hold (less VRR flicker)\n"
         "  --no-steady\n"
         "  --headroom auto|N     vrr: Reflex-style formula or N FPS below the refresh rate\n"
@@ -86,7 +88,7 @@ bool parse(int argc, wchar_t** argv, Args& a) {
         else if (s == L"--watch") a.watch = true;
         else if (s == L"--wait-exit") a.wait_exit = true;
         else if (s == L"--profile") a.use_profile = true;
-        else if (s == L"--no-auto-offset" || s == L"--boost" || s == L"--no-frame-stats" || s == L"--steady" || s == L"--no-steady" || s == L"--no-power-optout")
+        else if (s == L"--no-auto-offset" || s == L"--boost" || s == L"--no-frame-stats" || s == L"--steady" || s == L"--single-player" || s == L"--no-steady" || s == L"--no-power-optout")
             a.opts.push_back({narrow(s.c_str()), ""});
         else if (s.rfind(L"--", 0) == 0) a.opts.push_back({narrow(s.c_str()), narrow(next().c_str())});
         else if (a.cmd == "analyze" || a.cmd == "ps") a.dir = s;
@@ -113,6 +115,7 @@ bool apply_opts(Profile& p, const Args& a) {
         else if (k == "--max-spin") p.wait.max_spin_us = d;
         else if (k == "--boost") p.wait.boost_priority = true;
         else if (k == "--steady") p.steady = true;
+        else if (k == "--single-player") p.single_player = true;
         else if (k == "--no-steady") p.steady = false;
         else if (k == "--no-frame-stats") p.frame_stats = false;
         else if (k == "--no-power-optout") p.power_optout = false;
@@ -433,8 +436,8 @@ int wmain(int argc, wchar_t** argv) {
 
     if (a.cmd == "scan" && !a.exe_path.empty()) {
         ScanVerdict v = scan_executable(a.exe_path);
-        std::printf("%s%s\n", v.protected_game ? "PROTECTED: " : "ok: no anti-cheat markers found", v.reason.c_str());
-        return v.protected_game ? 4 : 0;
+        std::printf("%s%s\n", v.blocked() ? "REFUSED: " : v.level == AntiCheat::Installed ? "single player only: " : "ok: no anti-cheat found", v.reason.c_str());
+        return v.blocked() ? 4 : v.level == AntiCheat::Installed ? 3 : 0;
     }
 
     DWORD pid = resolve_pid(a);
@@ -442,8 +445,8 @@ int wmain(int argc, wchar_t** argv) {
 
     if (a.cmd == "scan") {
         ScanVerdict v = scan_process(pid);
-        std::printf("%s%s\n", v.protected_game ? "PROTECTED: " : "ok: no anti-cheat markers found", v.reason.c_str());
-        return v.protected_game ? 4 : 0;
+        std::printf("%s%s\n", v.blocked() ? "REFUSED: " : v.level == AntiCheat::Installed ? "single player only: " : "ok: no anti-cheat found", v.reason.c_str());
+        return v.blocked() ? 4 : v.level == AntiCheat::Installed ? 3 : 0;
     }
     if (a.cmd == "attach") {
         auto path = process_image_path(pid);

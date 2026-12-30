@@ -737,6 +737,7 @@ TEST(profiles_roundtrip_and_merge) {
     a.frame_stats = false;
     a.power_optout = false;
     a.steady = true;
+    a.single_player = true;
     a.path = "C:\\Games\\My Game\\Game.exe";
     a.args = "-dx12 -windowed";
     set.profiles.push_back(a);
@@ -759,35 +760,55 @@ TEST(profiles_roundtrip_and_merge) {
         CHECK(b->path == "C:\\Games\\My Game\\Game.exe");
         CHECK(b->args == "-dx12 -windowed");
         CHECK(!b->frame_stats && !b->power_optout);
-        CHECK(b->steady);
+        CHECK(b->steady && b->single_player);
         CHECK_NEAR(b->effective_fps(144), 140, 1e-9);
     }
     ProfileSet other = ProfileSet::parse("[profile]\nexe=game.exe\nfps=90\n[profile]\nexe=b.exe\n");
     CHECK(set.merge(other) == 2);
     CHECK(set.profiles.size() == 2);
     CHECK_NEAR(set.find("GAME.exe")->pacer.fps, 90, 0);
+    CHECK(!other.profiles[0].single_player);  // never on by default
     errs.clear();
     ProfileSet::parse("[profile]\nexe=x.exe\nmode=warp\nfps=abc\nnot a line\n[weird]\n", &errs);
     CHECK(errs.size() == 4);
 }
 
 // ============================================================== anti-cheat
-TEST(anticheat_detection) {
-    ScanInput clean{"witcher3.exe", {"kernel32.dll", "dxgi.dll", "d3d11.dll"}, {"bin", "content"}, "steam.exe"};
-    CHECK(!scan_for_anticheat(clean).protected_game);
-    ScanInput eac = clean;
-    eac.modules.push_back("EasyAntiCheat_x64.dll");
-    CHECK(scan_for_anticheat(eac).protected_game);
-    ScanInput dir = clean;
-    dir.dir_entries.push_back("BattlEye");
-    CHECK(scan_for_anticheat(dir).protected_game);
-    ScanInput exe = clean;
-    exe.exe_name = "VALORANT-Win64-Shipping.exe";
-    CHECK(scan_for_anticheat(exe).protected_game);
-    ScanInput parent = clean;
-    parent.parent_name = "start_protected_game.exe";
-    auto v = scan_for_anticheat(parent);
-    CHECK(v.protected_game && !v.reason.empty());
+TEST(anticheat_running_is_refused_installed_is_not) {
+    using A = AntiCheat;
+    const ScanInput clean{"witcher3.exe", {"kernel32.dll", "dxgi.dll", "d3d11.dll"}, {"bin", "content"}, "steam.exe", {"steam.exe", "explorer.exe"}};
+    auto level = [](const ScanInput& i) { return scan_for_anticheat(i).level; };
+    CHECK(level(clean) == A::None);
+    ScanInput i = clean;
+    i.modules.push_back("EasyAntiCheat_x64.dll");
+    CHECK(level(i) == A::Active);
+    i = clean; i.parent_name = "start_protected_game.exe";
+    CHECK(level(i) == A::Active);
+    i = clean; i.exe_name = "VALORANT-Win64-Shipping.exe";
+    CHECK(level(i) == A::Active);
+    i = clean; i.unreadable = true;
+    CHECK(level(i) == A::Active);
+    // Another game's anti-cheat service is running, but this game has none.
+    i = clean; i.processes.push_back("BEService.exe");
+    CHECK(level(i) == A::None);
+
+    // GTA V Enhanced as seen on a real PC. Story mode with BattlEye off:
+    ScanInput gta{"GTA5_Enhanced.exe", {"dxgi.dll"}, {"BattlEye", "GTA5_Enhanced_BE.exe", "PlayGTAV.exe"}, "PlayGTAV.exe", {"steam.exe", "PlayGTAV.exe", "GTA5_Enhanced.exe"}};
+    ScanVerdict v = scan_for_anticheat(gta);
+    CHECK(v.level == A::Installed && !v.blocked() && v.product == "BattlEye");
+    // BattlEye on: each sign alone is enough.
+    i = gta; i.processes.push_back("BEService.exe");
+    CHECK(level(i) == A::Active);
+    i = gta; i.processes.push_back("GTA5_Enhanced_BE.exe");
+    CHECK(level(i) == A::Active);
+    i = gta; i.modules.push_back("BEClient_x64.dll");
+    CHECK(level(i) == A::Active);
+    i = gta; i.unreadable = true;
+    v = scan_for_anticheat(i);
+    CHECK(v.blocked() && v.product == "BattlEye" && v.reason.find("-nobattleye") != std::string::npos);
+    // Single-player games with an online part, anti-cheat not running.
+    CHECK(level({"eldenring.exe", {}, {"EasyAntiCheat", "start_protected_game.exe"}, "steam.exe", {}}) == A::Installed);
+    CHECK(level({"bf4.exe", {}, {"pbsvc.exe"}, "steam.exe", {}}) == A::Installed);
 }
 
 // ============================================================== benchmark analysis

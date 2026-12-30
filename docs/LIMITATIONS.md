@@ -18,18 +18,16 @@
 - **Vulkan, OpenGL, D3D9 games.** Cadence hooks DXGI only. The DLL loads, but the UI reports "No DXGI
   Present seen". Supporting Vulkan would need a layer or `vkQueuePresentKHR` hook, and OpenGL a
   `SwapBuffers` hook.
-- **Games with anti-cheat.** Cadence refuses to load into them, and there is no override. Detection
-  checks:
-  - loaded modules (EasyAntiCheat, BattlEye, Vanguard, FACEIT, ESEA, Tencent ACE, XIGNCODE3,
-    nProtect GameGuard, EA Javelin, PunkBuster, EQU8, Ricochet, miHoYo protection),
-  - anti-cheat files in the game folder and two parent folders,
-  - an anti-cheat launcher as the parent process,
-  - a list of known protected titles. This includes VAC titles in Trusted Mode such as CS2, Dota 2
-    and Deadlock, where third-party DLLs are blocked or risky.
+- **Games with anti-cheat.** What counts is whether anti-cheat is running, not whether it is installed:
+  - *Not running* (story mode, anti-cheat switched off): works after you confirm once per game that you use it
+    for single player. Cadence attaches at the earliest 12 s after the game started and checks again
+    first. It does not launch such games itself.
+  - *Running*: refused, with no override. Signs: an anti-cheat module in the game, its launcher as the parent
+    process, its service or BattlEye's `<game>_BE.exe` running, or a process that cannot be inspected.
+  - *Online-only and always-protected titles* (Valorant, CS2, Fortnite, Call of Duty, ...): refused by name.
 
-  The check is deliberately one-sided: a false positive means "use the game's or the driver's
-  limiter", while a false negative could cost a ban. Processes that cannot be inspected (protected,
-  elevated) are refused too.
+  Cadence cannot see whether you go online later in the same session. Close the game first. A list of names and
+  file patterns can never be complete, so "no anti-cheat found" is not a guarantee.
 - **Elevated games.** Cadence runs as a normal user. A game started "as administrator" cannot be
   opened, so Cadence refuses with that reason. Run both elevated if you must.
 - **Frame generation (DLSS-G, FSR 3 FG).** The hook sees the final output stream, so the cap applies

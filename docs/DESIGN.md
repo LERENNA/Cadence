@@ -29,7 +29,7 @@ This is the "interception mechanism" the spec requires before any synchronizatio
 Consequences:
 - Works for D3D10/11/12 titles (all present through DXGI). D3D9, OpenGL and Vulkan are not
   covered (documented, detected, reported as "no DXGI presents seen").
-- Injection is refused for games protected by anti-cheat (§4). No override exists.
+- Injection is refused while anti-cheat is running (§4). No override exists.
 
 ### 2.2 What RTSS "Front edge sync" actually is
 RTSS's three limiter modes (Async, Front edge sync, Back edge sync) all act inside its Present
@@ -90,13 +90,15 @@ This is an estimate, labelled as such. It is never presented as scanout control.
 - **Reflex:** cannot be legitimately added to a game from outside. If a game has Reflex, Cadence
   recommends enabling it and documents how the caps interact; it does not toggle it.
 - **Protected games:** kernel anti-cheat (EAC, BattlEye, Vanguard, FACEIT, ACE, …) forbids
-  code injection; injecting risks bans. Cadence detects and refuses (§4).
+  code injection; injecting risks bans. Cadence refuses while it is running (§4).
 
 ## 4. Safety model
 
 - Nothing is injected unless the user starts/attaches a game or enables a per-game profile.
-- Before injecting, Cadence checks the target's loaded modules, executable folder and a known
-  list of protected titles for anti-cheat markers. A match → refusal with the reason shown.
+- Before injecting, Cadence decides between *none*, *installed* and *active* anti-cheat
+  (`core/anticheat.h`) from loaded modules, the parent process, running services, the game folder and a list of
+  online-only titles. *Active* → refusal with the reason shown. *Installed* → needs the user's one-time
+  single-player confirmation, and a second scan once the game has run for 12 s.
 - Processes that cannot be opened (protected, elevated) are reported as inaccessible.
 - No game files, registry keys, driver or global Windows settings are written. The only
   in-game state Cadence touches is the opt-in D3D11 frame-latency value (restored) and the

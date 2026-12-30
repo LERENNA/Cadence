@@ -21,6 +21,7 @@ struct Profile {
     std::string path;  // full path for "Launch" (optional)
     std::string args;  // launch arguments (optional)
     bool auto_attach = false;
+    bool single_player = false;  // confirmed by the user: load although anti-cheat is installed (not running)
     PacerConfig pacer;
     WaitConfig wait;
     Headroom headroom = Headroom::Auto;

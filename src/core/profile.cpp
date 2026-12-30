@@ -72,6 +72,7 @@ std::string serialize_profile(const Profile& p) {
     if (!p.path.empty()) kv("path", p.path);
     if (!p.args.empty()) kv("args", p.args);
     kv("auto_attach", p.auto_attach ? "1" : "0");
+    if (p.single_player) kv("single_player", "1");
     kv("mode", to_string(p.pacer.mode));
     kv("placement", to_string(p.pacer.placement));
     kv("fps", num(p.pacer.fps));
@@ -156,6 +157,7 @@ ProfileSet ProfileSet::parse(std::string_view text, std::vector<std::string>* er
         else if (iequals(k, "headroom")) { auto m = parse_headroom(v); if (m) cur->headroom = *m; else ok = false; }
         else if (iequals(k, "wait")) { auto m = parse_wait_method(v); if (m) cur->wait.method = *m; else ok = false; }
         else if (iequals(k, "auto_offset")) cur->pacer.auto_offset = (v == "1" || iequals(v, "true"));
+        else if (iequals(k, "single_player")) cur->single_player = (v == "1" || iequals(v, "true"));
         else if (iequals(k, "steady")) cur->steady = (v == "1" || iequals(v, "true"));
         else if (iequals(k, "boost_priority")) cur->wait.boost_priority = (v == "1" || iequals(v, "true"));
         else if (iequals(k, "frame_stats")) cur->frame_stats = (v == "1" || iequals(v, "true"));

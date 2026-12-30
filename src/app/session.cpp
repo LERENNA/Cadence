@@ -61,16 +61,6 @@ std::vector<WatchEvent> Watcher::take_events() {
     return std::move(events_);
 }
 
-static double process_age_s(DWORD pid) {
-    win::UniqueHandle h(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
-    FILETIME c, e, k, u;
-    if (!h || !GetProcessTimes(h.get(), &c, &e, &k, &u)) return -1;
-    FILETIME now;
-    GetSystemTimeAsFileTime(&now);
-    ULARGE_INTEGER a{{c.dwLowDateTime, c.dwHighDateTime}}, b{{now.dwLowDateTime, now.dwHighDateTime}};
-    return static_cast<double>(b.QuadPart - a.QuadPart) / 1e7;
-}
-
 void Watcher::run() {
     SetThreadDescription(GetCurrentThread(), L"Cadence auto-attach");
     while (WaitForSingleObject(stop_ev_.get(), 1000) == WAIT_TIMEOUT) {
@@ -101,7 +91,7 @@ void Watcher::run() {
                 tried_.push_back(pe.pid);
                 continue;
             }
-            double age = process_age_s(pe.pid);
+            double age = win::process_age_s(pe.pid);
             if (age >= 0 && age < 3.0) continue;  // let the game initialise first
             WatchEvent ev;
             ev.exe = pe.exe;

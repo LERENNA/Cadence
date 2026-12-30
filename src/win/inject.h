@@ -1,5 +1,5 @@
-// Loading cadence{64,32}.dll into a game. Every entry point runs the anti-cheat scan first and
-// refuses protected games; there is no override.
+// Loading cadence{64,32}.dll into a game. Every entry point runs the anti-cheat scan first (see
+// core/anticheat.h). Running anti-cheat is always a refusal; there is no override.
 #pragma once
 #include <windows.h>
 #include <string>
@@ -11,6 +11,8 @@ namespace cadence::win {
 struct InjectResult {
     bool ok = false;
     std::wstring error;
+    bool needs_confirm = false;  // anti-cheat installed but not running, single player not confirmed yet
+    std::string anticheat;       // its name, for the question
     DWORD pid = 0;
     std::unique_ptr<SharedBlock> block;  // control block (created before the DLL loads)
     UniqueHandle process;                // SYNCHRONIZE | QUERY handle, for exit detection

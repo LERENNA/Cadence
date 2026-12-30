@@ -85,8 +85,55 @@ void App2::draw() {
     if (page_ != Page::Main) draw_settings();
     else if (cfg_.advanced) draw_main();
     else draw_simple();
+    draw_single_player_prompt();
     draw_toasts();
     ImGui::End();
+}
+
+// Asked once per game that ships with anti-cheat which is not running.
+void App2::draw_single_player_prompt() {
+    if (ask_exe_.empty()) return;
+    Profile* p = profiles_.find(ask_exe_);
+    if (!p) { ask_exe_.clear(); return; }
+    if (!ImGui::IsPopupOpen("single_player")) ImGui::OpenPopup("single_player");
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    const float w = std::min(400 * S(), vp->Size.x - 40 * S()), pad = 22 * S();
+    ImGui::SetNextWindowPos(ImVec2(vp->Size.x * 0.5f, vp->Size.y * 0.46f), 0, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(w, 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, pad));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 14 * S());
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 14 * S());
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 10 * S()));
+    ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, IM_COL32(0, 0, 0, 150));
+    if (ImGui::BeginPopupModal("single_player", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) {
+        ImGui::PushFont(ui::semibold());
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextUnformatted(("Playing " + display_name(*p) + " in single player?").c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::PopFont();
+        ui::Dim("This game comes with %s for online play. It is not running now, so Cadence can limit the game.", ask_product_.c_str());
+        ui::Dim("Do not go online while Cadence is active: you could be banned. Close the game first, then start it again for online play.");
+        ImGui::Dummy(ImVec2(0, 2 * S()));
+        const float bw = (w - pad * 2 - 10 * S()) * 0.5f;
+        bool close = false, yes = false;
+        if (ui::Button("##no", nullptr, "Cancel", Kind::Plain, ImVec2(bw, 40 * S()))) close = true;
+        ImGui::SameLine(0, 10 * S());
+        if (ui::Button("##yes", nullptr, "Yes, single player", Kind::Primary, ImVec2(bw, 40 * S()))) close = yes = true;
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape)) close = true;
+        if (close) { ImGui::CloseCurrentPopup(); }
+        ImGui::EndPopup();
+        if (close) {
+            const std::string exe = ask_exe_;
+            ask_exe_.clear();
+            if (yes) {
+                p->single_player = true;
+                save_profiles_now();
+                if (DWORD pid = running_pid(*p); pid && !session_) start_attach(pid, win::to_wide(exe));
+            }
+        }
+    }
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar(4);
 }
 
 // ================================================================ title strip
@@ -914,7 +961,7 @@ void App2::draw_toasts() {
         const Note& n = notes_[i];
         const float maxw = std::min(440 * S(), vp->Size.x - 48 * S()), pad = 14 * S(), ix = 26 * S();
         const ImVec2 ts = ui::small_()->CalcTextSizeA(ui::small_()->FontSize, FLT_MAX, maxw - pad * 2 - ix, n.text.c_str());
-        const ImVec2 size(std::ceil(ts.x) + pad * 2 + ix + 4 * S(), ts.y + 22 * S());
+        const ImVec2 size(std::ceil(ts.x) + pad * 2 + ix + 4 * S(), ts.y + 26 * S());
         const ImGuiID id = ImGui::GetID("toast") + n.id;
         // Slides in from 0 (approach() starts at its first target, so seed it on the first frame).
         const float in = ui::approach(id, t - n.born < 0.02 ? 0.0f : n.until - t < 0.25 ? 0.0f : 1.0f, 14.0f);

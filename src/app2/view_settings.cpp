@@ -172,6 +172,8 @@ void App2::settings_game(Profile& p) {
         ui::Tip("Browse");
     });
     ui::Row("Launch options", nullptr, fw, [&] { if (ui::TextField("##args", buf_args_, sizeof buf_args_, fw)) { p.args = buf_args_; ch = true; } });
+    ui::Row("Single player only", "Allows Cadence although the game comes with anti-cheat, as long as that is not running. Never go online with Cadence active.", 40 * S(),
+            [&] { ch |= ui::Toggle("sp", &p.single_player); }, 22 * S());
     ui::Row("Limit automatically", "Cadence connects 3 seconds after this game starts.", 40 * S(), [&] { ch |= ui::Toggle("auto", &p.auto_attach); }, 22 * S());
     ImGui::Dummy(ImVec2(0, 14 * S()));
     const DWORD pid = running_pid(p);
@@ -341,7 +343,7 @@ void App2::settings_app() {
     ui::Row("Always on top", "Keeps this window above your game.", tw, [&] { if (ui::Toggle("top", &top)) set_always_on_top(top); }, th);
     ImGui::Dummy(ImVec2(0, 18 * S()));
     ui::Dim("Cadence %s", CADENCE_VERSION);
-    ui::Dim("Cadence never loads into games protected by anti-cheat.");
+    ui::Dim("Cadence never loads into a game while its anti-cheat is running.");
 }
 
 }  // namespace cadence::app2

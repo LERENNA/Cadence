@@ -256,7 +256,7 @@ void App::draw_profiles(float width) {
             if (Profile* e = profiles_.find(p.exe)) sel_ = static_cast<int>(e - profiles_.profiles.data());
             else { profiles_.profiles.push_back(p); sel_ = static_cast<int>(profiles_.profiles.size()) - 1; }
             ScanVerdict v = win::scan_executable(f);
-            if (v.protected_game) notify("Protected game - Cadence will refuse to load into it: " + v.reason, true);
+            if (v.blocked()) notify(v.reason, true);
             buf_for_ = -2;
             dirty_ = true;
             save();

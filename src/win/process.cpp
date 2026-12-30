@@ -126,11 +126,29 @@ bool process_alive(DWORD pid) {
     return h && WaitForSingleObject(h.get(), 0) == WAIT_TIMEOUT;
 }
 
+double process_age_s(DWORD pid) {
+    UniqueHandle h(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
+    FILETIME c, e, k, u, now;
+    if (!h || !GetProcessTimes(h.get(), &c, &e, &k, &u)) return -1;
+    GetSystemTimeAsFileTime(&now);
+    ULARGE_INTEGER a{{c.dwLowDateTime, c.dwHighDateTime}}, b{{now.dwLowDateTime, now.dwHighDateTime}};
+    return static_cast<double>(b.QuadPart - a.QuadPart) / 1e7;
+}
+
+static bool holds_many_programs(const std::wstring& dir) {
+    static const wchar_t* const names[] = {L"common", L"steamapps", L"Epic Games", L"GOG Games", L"Rockstar Games", L"EA Games", L"XboxGames", L"Games",
+                                           L"Program Files", L"Program Files (x86)", L"Temp", L"Downloads", L"Desktop"};
+    const std::wstring last = file_name_of(dir);
+    for (const wchar_t* n : names) if (_wcsicmp(last.c_str(), n) == 0) return true;
+    return false;
+}
+
 std::vector<std::wstring> dir_entries_near(const std::wstring& exe_path) {
     std::vector<std::wstring> out;
     std::wstring dir = dir_of(exe_path);
     for (int level = 0; level < 3 && !dir.empty(); level++) {
         if (dir.size() <= 3) break;  // never list a drive root
+        if (level > 0 && holds_many_programs(dir)) break;
         WIN32_FIND_DATAW fd;
         HANDLE f = FindFirstFileExW((dir + L"\\*").c_str(), FindExInfoBasic, &fd, FindExSearchNameMatch, nullptr, 0);
         if (f != INVALID_HANDLE_VALUE) {
@@ -155,15 +173,18 @@ static ScanInput base_input(const std::wstring& exe_path) {
 ScanVerdict scan_executable(const std::wstring& exe_path) { return scan_for_anticheat(base_input(exe_path)); }
 
 ScanVerdict scan_process(DWORD pid) {
-    auto path = process_image_path(pid);
-    if (!path) return {true, "process cannot be inspected (protected, elevated or exited) - not touching it"};
-    ScanInput in = base_input(*path);
-    auto mods = list_modules(pid);
-    if (!mods) return {true, "modules of the process cannot be listed (protected or elevated) - not touching it"};
-    for (auto& m : *mods) in.modules.push_back(to_utf8(m));
+    ScanInput in;
+    const auto procs = list_processes();
     DWORD parent = 0;
-    for (auto& p : list_processes()) if (p.pid == pid) parent = p.parent;
-    for (auto& p : list_processes()) if (p.pid == parent) in.parent_name = to_utf8(p.exe);
+    for (auto& p : procs) if (p.pid == pid) { parent = p.parent; in.exe_name = to_utf8(p.exe); }
+    if (auto path = process_image_path(pid)) in = base_input(*path);
+    else in.unreadable = true;
+    for (auto& p : procs) {
+        in.processes.push_back(to_utf8(p.exe));
+        if (p.pid == parent && parent) in.parent_name = to_utf8(p.exe);
+    }
+    if (auto mods = list_modules(pid)) for (auto& m : *mods) in.modules.push_back(to_utf8(m));
+    else in.unreadable = true;
     return scan_for_anticheat(in);
 }
 

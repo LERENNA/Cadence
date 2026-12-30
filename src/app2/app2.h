@@ -148,6 +148,7 @@ private:
     void start_attach(DWORD pid, const std::wstring& exe);
     void start_launch(const Profile& p);
     void poll_job();
+    void draw_single_player_prompt();
 
     HWND hwnd_;
     bool dev_ = false;
@@ -207,6 +208,8 @@ private:
     long strip_h_ = 0;
     bool dismiss_popups_ = false;
     int confirm_remove_ = -1;
+    // Question "do you use this game for single player?", asked once per game.
+    std::string ask_exe_, ask_product_;
     // refresh measurement
     std::unique_ptr<win::VBlankMonitor> measure_;
     bool measuring_ = false;

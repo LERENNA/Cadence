@@ -1,0 +1,32 @@
+// Loading cadence{64,32}.dll into a game. Every entry point runs the anti-cheat scan first and
+// refuses protected games; there is no override.
+#pragma once
+#include <windows.h>
+#include <string>
+#include "core/profile.h"
+#include "shm.h"
+
+namespace cadence::win {
+
+struct InjectResult {
+    bool ok = false;
+    std::wstring error;
+    DWORD pid = 0;
+    std::unique_ptr<SharedBlock> block;  // control block (created before the DLL loads)
+    UniqueHandle process;                // SYNCHRONIZE | QUERY handle, for exit detection
+};
+
+std::wstring hook_dll_path(bool wow64);  // next to the running executable
+
+// Attach to a running process.
+InjectResult attach(DWORD pid, const Profile& profile);
+
+// Start `exe` (with `args`) suspended, queue the DLL load on its main thread, resume.
+InjectResult launch(const std::wstring& exe, const std::wstring& args, const std::wstring& workdir,
+                    const Profile& profile);
+
+// Low-level primitives (also used by cadence-inject32.exe for 32-bit targets).
+bool load_library_remote(HANDLE process, const std::wstring& dll, std::wstring& err, DWORD timeout_ms = 10000);
+bool queue_load_library_apc(HANDLE process, HANDLE thread, const std::wstring& dll, std::wstring& err);
+
+}  // namespace cadence::win

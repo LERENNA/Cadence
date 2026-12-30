@@ -1,0 +1,6 @@
+build/
+dist/
+results/
+tools/
+.claude/
+*.user

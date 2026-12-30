@@ -1,0 +1,89 @@
+// In-game pacing runtime: owns the pacer, the waiter, the vblank monitor and the telemetry
+// producer. Present hooks call Runtime::on_present on the game's presenting thread.
+#pragma once
+#include <dxgi1_2.h>
+#include <atomic>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include "core/pacer.h"
+#include "core/profile.h"
+#include "win/display.h"
+#include "win/shm.h"
+#include "win/waiter.h"
+
+namespace cadence::hook {
+
+// Non-owning callable reference (no allocation on the present path).
+class PresentFn {
+public:
+    template <typename F>
+    PresentFn(F& f) : obj_(&f), call_([](void* o) { return (*static_cast<F*>(o))(); }) {}
+    HRESULT operator()() const { return call_(obj_); }
+
+private:
+    void* obj_;
+    HRESULT (*call_)(void*);
+};
+
+class Runtime {
+public:
+    explicit Runtime(std::unique_ptr<win::SharedBlock> block);
+    ~Runtime();
+
+    HRESULT on_present(IDXGISwapChain* sc, UINT sync_interval, UINT flags, PresentFn real);
+    proto::Shared& shared() { return block_->get(); }
+
+    // Background maintenance (display changes, vblank monitor lifecycle). Called ~1 Hz, or when
+    // wake_event() is signalled (mode change), on a worker thread - never on the game's thread.
+    void maintain();
+    HANDLE wake_event() const { return wake_.get(); }
+
+private:
+    bool is_primary(void* sc, Ticks now);
+    void inspect(IDXGISwapChain* sc);
+    void apply_config_if_changed(IDXGISwapChain* sc, bool force);
+    void reconfigure(IDXGISwapChain* sc);
+    void apply_frame_latency(IDXGISwapChain* sc);
+    void sample_display_feedback(IDXGISwapChain* sc, uint32_t present_id, proto::FrameRecord& rec);
+    void publish_status(const FrameTiming& ft);
+    RefreshEstimate vblank_estimate();
+
+    std::unique_ptr<win::SharedBlock> block_;
+    win::UniqueHandle wake_{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
+    win::WinWaiter clock_;
+    Pacer pacer_{clock_};
+    OffsetCalibrator cal_;
+    std::mutex vb_mu_;  // guards vblank_ (swapped by maintain(), read by the present path)
+    std::unique_ptr<win::VBlankMonitor> vblank_;
+    win::VBlankSource scan_src_;  // scanline reads on the present thread
+    std::wstring scan_src_name_;
+
+    std::atomic<void*> primary_{nullptr};
+    std::atomic<int64_t> primary_last_{0};
+    std::mutex mu_;  // serialises the primary path (normally a single thread)
+
+    // Swap chain / display state (primary path only).
+    void* inspected_ = nullptr;
+    HWND hwnd_ = nullptr;
+    bool flip_model_ = false, d3d11_ = false;
+    int32_t applied_seq_ = -1;
+    Profile prof_;
+    double applied_refresh_ = -1;
+    int frame_latency_orig_ = -1;
+    bool frame_stats_ok_ = false;
+    uint32_t frame_stats_fail_ = 0;
+    uint32_t last_eval_present_ = 0;
+    struct Pending { uint32_t id; double vblank; };
+    Pending pending_[128] = {};
+
+    // Written by maintain(), read by the present path.
+    std::mutex disp_mu_;
+    std::wstring display_name_;
+    std::atomic<double> refresh_hz_{0.0};
+    std::atomic<HWND> hwnd_shared_{nullptr};
+    std::atomic<int32_t> mode_shared_{0};
+};
+
+}  // namespace cadence::hook

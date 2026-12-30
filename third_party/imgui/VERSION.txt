@@ -1,0 +1,3 @@
+﻿Dear ImGui v1.91.5 (https://github.com/ocornut/imgui, tag v1.91.5)
+Source tarball SHA-256: 2AA2D169C569368439E5D5667E0796D09CA5CC6432965CE082E516937D7DB254
+Vendored: core + Win32/DX11 backends, unmodified. MIT license (LICENSE.txt).

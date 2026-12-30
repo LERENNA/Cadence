@@ -1,0 +1,5 @@
+add_executable(paceprobe WIN32 paceprobe.cpp)
+target_compile_definitions(paceprobe PRIVATE _CRT_SECURE_NO_WARNINGS)
+if(CADENCE_BITS EQUAL 32)
+  set_target_properties(paceprobe PROPERTIES OUTPUT_NAME paceprobe32)
+endif()

@@ -1,0 +1,5 @@
+add_executable(cadencectl cadencectl.cpp)
+if(CADENCE_BITS EQUAL 32)
+  set_target_properties(cadencectl PROPERTIES OUTPUT_NAME cadencectl32)
+endif()
+target_link_libraries(cadencectl PRIVATE cadence_win shlwapi)

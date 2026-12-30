@@ -1,0 +1,5 @@
+if(CADENCE_BITS EQUAL 32)
+  add_executable(cadence_inject32 inject32.cpp)
+  set_target_properties(cadence_inject32 PROPERTIES OUTPUT_NAME cadence-inject32)
+  target_link_libraries(cadence_inject32 PRIVATE cadence_win)
+endif()

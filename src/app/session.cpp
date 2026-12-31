@@ -96,7 +96,8 @@ void Watcher::run() {
             WatchEvent ev;
             ev.exe = pe.exe;
             ev.pid = pe.pid;
-            ev.result = win::attach(pe.pid, *prof);
+            ev.result = win::attach(pe.pid, *prof, nullptr, false);
+            if (ev.result.too_early) continue;  // look again in a second
             ev.attached = ev.result.ok;
             ev.message = ev.result.ok ? (L"Attached to " + pe.exe + (ev.result.error.empty() ? L"" : L" - " + ev.result.error))
                                       : (pe.exe + L": " + ev.result.error);

@@ -68,7 +68,8 @@ public:
     // recording, pending saves. Cheap; call it about once a second.
     void service();
     bool needs_service() const { return session_ || job_ || dirty_ || unread_; }
-    void flush();  // writes pending changes now (window closes, Windows shuts down)
+    void flush();          // writes pending changes now
+    void shutting_down();  // Windows ends the session: the process gets no further chance
     void toggle_overlay();
     // Milliseconds the main loop may sleep before the next frame.
     unsigned frame_interval() const;
@@ -146,6 +147,7 @@ private:
     void import_profiles();
     void stop_recording();
     void save_recording();  // asks where; only from draw()
+    std::wstring keep_recording();
     void toggle_autostart();
     void notify(const std::string& msg, int severity = 0);
     void mark_dirty() { dirty_ = true; save_at_ = GetTickCount64() + 600; }
@@ -204,6 +206,7 @@ private:
         std::string what;
     };
     std::unique_ptr<Job> job_;
+    win::UniqueHandle cancel_{CreateEventW(nullptr, TRUE, FALSE, nullptr)};  // Cadence closes
     struct Note { std::string text; int severity; double born, until; int id; };
     std::vector<Note> notes_;
     int note_id_ = 0;

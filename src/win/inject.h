@@ -13,6 +13,7 @@ struct InjectResult {
     std::wstring error;
     bool needs_confirm = false;  // anti-cheat installed but not running, single player not confirmed yet
     std::string anticheat;       // its name, for the question
+    bool too_early = false;      // the game is too young to be sure about its anti-cheat, and may_wait was false
     DWORD pid = 0;
     std::unique_ptr<SharedBlock> block;  // control block (created before the DLL loads)
     UniqueHandle process;                // SYNCHRONIZE | QUERY handle, for exit detection
@@ -20,8 +21,8 @@ struct InjectResult {
 
 std::wstring hook_dll_path(bool wow64);  // next to the running executable
 
-// Attach to a running process.
-InjectResult attach(DWORD pid, const Profile& profile);
+// Attach to a running process. May wait up to 12 s for a young game to settle; `cancel` (an event) ends that wait.
+InjectResult attach(DWORD pid, const Profile& profile, HANDLE cancel = nullptr, bool may_wait = true);
 
 // Start `exe` (with `args`) suspended, queue the DLL load on its main thread, resume.
 InjectResult launch(const std::wstring& exe, const std::wstring& args, const std::wstring& workdir,

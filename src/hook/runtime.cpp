@@ -41,7 +41,11 @@ Runtime::~Runtime() = default;
 
 bool Runtime::is_primary(void* sc, Ticks now) {
     void* p = primary_.load(std::memory_order_acquire);
-    if (p == sc) { primary_last_.store(now, std::memory_order_relaxed); return true; }
+    if (p == sc) {
+        primary_last_.store(now, std::memory_order_relaxed);
+        primary_presents_.fetch_add(1, std::memory_order_relaxed);
+        return true;
+    }
     // Take over when there is no primary or it stopped presenting for 0.5 s (games sometimes
     // own several swap chains; pacing all of them would divide the frame rate).
     int64_t last = primary_last_.load(std::memory_order_relaxed);
@@ -55,7 +59,8 @@ bool Runtime::is_primary(void* sc, Ticks now) {
 }
 
 // A small window (launcher, pop-out, web view) can become primary while the game's main window pauses for a loading
-// screen. When a clearly larger swap chain presents steadily next to the primary one, it gets the limiter.
+// screen. When a clearly larger swap chain presents steadily next to the primary one, it gets the limiter. A large but slow
+// one is an overlay, not the game.
 bool Runtime::take_over(IDXGISwapChain* sc, Ticks now) {
     std::unique_lock lk(rivals_mu_, std::try_to_lock);
     if (!lk) return false;
@@ -63,12 +68,14 @@ bool Runtime::take_over(IDXGISwapChain* sc, Ticks now) {
     for (auto& x : rivals_) if (x.sc == sc) r = &x;
     if (!r) {
         r = std::min_element(std::begin(rivals_), std::end(rivals_), [](auto& a, auto& b) { return a.last < b.last; });
-        *r = {sc, 0, now};
+        *r = {sc, 0, now, primary_presents_.load()};
     }
     if (static_cast<double>(now - r->last) > 0.5 * clock_.freq()) r->presents = 0;
     r->last = now;
+    if (r->presents == 0) r->primary_from = primary_presents_.load();
     if (++r->presents < 30) return false;
     r->presents = 0;
+    if (primary_presents_.load() - r->primary_from > 60) return false;  // less than half the primary's rate
     if (static_cast<double>(area_of(sc)) < 1.2 * static_cast<double>(primary_area_.load())) return false;
     primary_.store(sc);
     primary_last_.store(now);

@@ -57,7 +57,8 @@ const char* kModeNames[] = {"Off - uncapped (baseline)", "Precision limiter", "R
 
 App::App(HWND hwnd) : hwnd_(hwnd) {
     std::vector<std::string> errs;
-    profiles_ = win::load_profiles(&errs);
+    profiles_ = win::load_profiles(&errs, &unread_);
+    if (unread_) notify("profiles.ini cannot be read right now. Changes are not saved, so it is not overwritten. Restart Cadence Classic later.", true);
     for (auto& e : errs) notify("profiles.ini " + e, true);
     if (!profiles_.profiles.empty()) sel_ = 0;
     on_display_change();
@@ -89,9 +90,9 @@ void App::on_display_change() {
 }
 
 void App::save() {
-    if (win::save_profiles(profiles_)) dirty_ = false;
+    if (unread_ || win::save_profiles(profiles_)) dirty_ = false;
     else notify("Could not write " + u8(win::profiles_path()), true);
-    watcher_->set_profiles(profiles_);
+    if (watcher_) watcher_->set_profiles(profiles_);
 }
 
 void App::on_watch_event() {

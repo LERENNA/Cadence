@@ -89,10 +89,10 @@ private:
 
     std::atomic<void*> primary_{nullptr};
     std::atomic<int64_t> primary_last_{0};
-    std::atomic<int64_t> primary_area_{0};
+    std::atomic<int64_t> primary_area_{0}, primary_presents_{0};
     std::mutex mu_;  // serialises the primary path (normally a single thread)
     // Other swap chains that present meanwhile: the game's main window among them gets the limiter back.
-    struct Rival { void* sc; int presents; Ticks last; };
+    struct Rival { void* sc; int presents; Ticks last; int64_t primary_from; };
     std::mutex rivals_mu_;
     Rival rivals_[4] = {};
 

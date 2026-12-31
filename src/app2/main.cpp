@@ -80,10 +80,11 @@ void destroy_device() {
     drop(g_dev);
 }
 
-bool create_device(HWND hwnd) {
+bool create_device(HWND hwnd, bool allow_software = true) {
     g_warp = false;
     const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_0};
     if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels, 2, D3D11_SDK_VERSION, &g_dev, nullptr, &g_ctx))) {
+        if (!allow_software) return false;
         g_warp = true;
         if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels, 2, D3D11_SDK_VERSION, &g_dev, nullptr, &g_ctx)))
             return false;
@@ -123,8 +124,11 @@ bool create_device(HWND hwnd) {
 // After a driver update or crash nothing made with the old device works any more. Returns false while Windows has no
 // device to offer yet (the driver is still being installed): call again later.
 bool recover_device() {
-    static bool down = false;
+    static bool down = false, software = false;
+    static ULONGLONG since = 0;
     if (!down) {
+        software = g_warp;
+        since = GetTickCount64();
         cadence::diag::log("graphics device lost (0x%08lX), making a new one", g_dev ? static_cast<unsigned long>(g_dev->GetDeviceRemovedReason()) : 0ul);
         cadence::overlay::set_device(nullptr, nullptr);
         cadence::glass::shutdown();
@@ -132,7 +136,8 @@ bool recover_device() {
         destroy_device();
         down = true;
     }
-    if (!create_device(g_hwnd)) { destroy_device(); return false; }
+    // A driver being replaced is back within seconds; drawing in software until the next start would be a poor deal.
+    if (!create_device(g_hwnd, software || GetTickCount64() - since > 60000)) { destroy_device(); return false; }
     g_resize_w = g_resize_h = 0;
     ImGui_ImplDX11_Init(g_dev, g_ctx);
     cadence::glass::init(g_dev, g_ctx);
@@ -356,7 +361,7 @@ LRESULT WINAPI WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             } else if (g_app) g_app->flush();
             return 0;
         case WM_ENDSESSION:  // Windows shuts down: the process ends without further notice
-            if (w && g_app) g_app->flush();
+            if (w && g_app) g_app->shutting_down();
             return 0;
         case WM_SHOWWINDOW:
             g_hidden = (w == FALSE);  // however the window gets shown, rendering resumes

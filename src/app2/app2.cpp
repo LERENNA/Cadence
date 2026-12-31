@@ -105,9 +105,33 @@ App2::App2(HWND hwnd, bool dev) : hwnd_(hwnd), dev_(dev) {
 }
 
 App2::~App2() {
+    SetEvent(cancel_.get());  // a worker may be waiting for the game to settle
     if (job_ && job_->th.joinable()) job_->th.join();
     watcher_.reset();
+    const std::wstring kept = keep_recording();
     if (unread_) retry_profiles();
+    flush();
+    if (!kept.empty()) MessageBoxW(nullptr, (L"Your recording was saved to\n" + kept).c_str(), L"Cadence", MB_ICONINFORMATION | MB_SETFOREGROUND);
+}
+
+// A recording nobody was asked about yet, because Cadence ends: into its own folder. Returns the file.
+std::wstring App2::keep_recording() {
+    if (session_ && session_->recording()) { session_->poll(); stop_recording(); }
+    const auto r = std::move(recorded_);
+    if (!r) return {};
+    const std::wstring dir = win::app_data_dir() + L"\\recordings";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    wchar_t name[64];
+    swprintf_s(name, L"\\%04d-%02d-%02d %02d.%02d.%02d.csv", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    if (!win::write_text_file(dir + name, records_to_csv(r->frames, r->freq))) return {};
+    win::write_text_file(dir + name + L".summary.txt", summary_to_text(summarize_records(r->frames, r->freq, r->fps)));
+    return dir + name;
+}
+
+void App2::shutting_down() {
+    keep_recording();
     flush();
 }
 
@@ -142,7 +166,7 @@ void App2::retry_profiles() {
     sel_ = p ? static_cast<int>(p - profiles_.profiles.data()) : profiles_.profiles.empty() ? -1 : 0;
     buf_for_ = fps_box_for_ = -2;
     note_text();
-    watcher_->set_profiles(profiles_);
+    if (watcher_) watcher_->set_profiles(profiles_);
     if (dirty_) save_profiles_now();
     diag::log("profiles read after all: %d", static_cast<int>(profiles_.profiles.size()));
 }
@@ -309,10 +333,12 @@ void App2::on_resized() {
 
 void App2::notify(const std::string& msg, int severity) {
     ui::need_glyphs(msg);
-    for (auto& n : notes_) if (n.text == msg) { n.until = now_s() + (severity ? 14.0 : 4.0); return; }  // repeat = stays longer
+    diag::log("message (%d): %s", severity, msg.c_str());
+    const double t = now_s();
+    std::erase_if(notes_, [&](auto& n) { return n.until < t; });
+    for (auto& n : notes_) if (n.text == msg) { n.until = t + (severity ? 14.0 : 4.0); return; }  // still shown: stays longer
     notes_.push_back({msg, severity, now_s(), now_s() + (severity ? 14.0 : 4.0), ++note_id_});
     if (notes_.size() > 3) notes_.erase(notes_.begin());
-    diag::log("message (%d): %s", severity, msg.c_str());
 }
 
 Profile* App2::selected() {
@@ -335,7 +361,7 @@ void App2::save_profiles_now() {
         save_at_ = GetTickCount64() + 10000;  // try again, but not on every frame
         notify("Could not write " + u8(win::profiles_path()), 2);
     }
-    watcher_->set_profiles(profiles_);
+    if (watcher_) watcher_->set_profiles(profiles_);  // gone while Cadence closes
 }
 
 void App2::on_display_change() {
@@ -386,7 +412,12 @@ void App2::refresh_picker() {
         if (!dup) unique.push_back(std::move(p));
     }
     picker_.swap(unique);
-    for (auto& p : picker_) { ui::need_glyphs(u8(p.exe)); ui::need_glyphs(u8(p.title)); }
+    for (auto& p : picker_) {
+        // Invisible marks that some programs put into their titles would show as "?".
+        std::erase_if(p.title, [](wchar_t c) { return (c >= 0x200B && c <= 0x200F) || (c >= 0x202A && c <= 0x202E) || (c >= 0x2060 && c <= 0x206F) || (c >= 0xFE00 && c <= 0xFE0F) || c == 0xFEFF; });
+        ui::need_glyphs(u8(p.exe));
+        ui::need_glyphs(u8(p.title));
+    }
     picker_at_ = GetTickCount64();
 }
 
@@ -478,9 +509,9 @@ void App2::start_attach(DWORD pid, const std::wstring& exe) {
         if (GetEnvironmentVariableW(L"CADENCE_TEST_ATTACH_DELAY_MS", v, 16)) test_delay = static_cast<DWORD>(_wtoi(v));
     }
     diag::set_action(j->what);
-    j->th = std::thread([j, pid, prof, hwnd, test_delay] {
+    j->th = std::thread([j, pid, prof, hwnd, test_delay, cancel = cancel_.get()] {
         if (test_delay) Sleep(test_delay);
-        j->result = win::attach(pid, prof);
+        j->result = win::attach(pid, prof, cancel);
         j->done = true;
         PostMessageW(hwnd, WM_NULL, 0, 0);  // wake the UI loop
     });

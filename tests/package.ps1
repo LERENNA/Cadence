@@ -180,6 +180,13 @@ function Test-Trouble {
     $now = Get-Content $profilesIni -Raw
     Check 'locked settings file: games are kept' ($up -and $now -match 'one\.exe' -and $now -match 'two\.exe' -and (Get-Content $log -Raw) -match 'profiles read after all: 2')
 
+    # Closing while it is still locked: no crash, and the file stays as it was.
+    Reset-Settings $two
+    $before = [IO.File]::ReadAllText($profilesIni)
+    $lock = [IO.File]::Open($profilesIni, 'Open', 'Read', 'None')
+    try { $a = Start-App; $c = Stop-App $a } finally { $lock.Close() }
+    Check 'closes while the settings file is locked' ($c -eq 0 -and [IO.File]::ReadAllText($profilesIni) -eq $before) "exit $c"
+
     # Names in other scripts, in the list and as the selected game.
     $names = @([char[]](0x0412, 0x0435, 0x0434, 0x044C, 0x043C, 0x0430, 0x043A), [char[]](0x539F, 0x795E), [char[]](0xD504, 0xB808, 0xC784), [char[]](0x30B2, 0x30FC, 0x30E0) | ForEach-Object { -join $_ })
     $i = 0

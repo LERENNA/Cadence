@@ -168,15 +168,33 @@ std::vector<bool> g_extra;    // characters needed beyond those, by code
 int g_extra_count = 0;
 bool g_stale = false;
 
-// Windows' fonts for other scripts, in the order that suits the user's language (Chinese and Japanese share codes).
-const std::vector<std::vector<char>>& fallback_fonts() {
-    static std::vector<std::vector<char>> files;
-    if (!files.empty()) return files;
-    std::vector<const wchar_t*> names = {L"segoeui.ttf", L"msyh.ttc", L"YuGothR.ttc", L"malgun.ttf", L"msjh.ttc", L"LeelawUI.ttf", L"Nirmala.ttc", L"Nirmala.ttf"};
-    const LANGID lang = GetUserDefaultUILanguage();
-    if (PRIMARYLANGID(lang) == LANG_JAPANESE) std::swap(names[1], names[2]);
-    else if (PRIMARYLANGID(lang) == LANG_KOREAN) std::swap(names[1], names[3]);
-    else if (PRIMARYLANGID(lang) == LANG_CHINESE && SUBLANGID(lang) != SUBLANG_CHINESE_SIMPLIFIED) std::swap(names[1], names[4]);
+// Windows' fonts for other scripts. Only those that are needed get loaded: the Asian ones are 20 MB each.
+struct Script { ImWchar from, to; int font; };
+enum { kSegoe, kSymbols, kThai, kIndic, kKorean, kHan, kFallbacks };
+constexpr Script kScripts[] = {{0x0180, 0x08FF, kSegoe}, {0x0900, 0x0DFF, kIndic}, {0x0E00, 0x0EFF, kThai}, {0x10A0, 0x10FF, kSegoe}, {0x1100, 0x11FF, kKorean},
+                               {0x1E00, 0x20CF, kSegoe}, {0x2100, 0x2BFF, kSymbols}, {0x2E80, 0x312F, kHan}, {0x3130, 0x318F, kKorean}, {0x3190, 0x9FFF, kHan},
+                               {0xAC00, 0xD7AF, kKorean}, {0xF900, 0xFAFF, kHan}, {0xFB00, 0xFDFF, kSegoe}, {0xFE30, 0xFE4F, kHan}, {0xFE70, 0xFEFE, kSegoe}, {0xFF00, 0xFFEF, kHan}};
+
+const std::vector<char>& fallback_font(int which) {
+    static std::vector<char> data[kFallbacks];
+    static bool tried[kFallbacks] = {};
+    std::vector<char>& d = data[which];
+    if (tried[which]) return d;
+    tried[which] = true;
+    std::vector<const wchar_t*> names;
+    switch (which) {
+        case kSegoe: names = {L"segoeui.ttf"}; break;
+        case kSymbols: names = {L"seguisym.ttf"}; break;
+        case kThai: names = {L"LeelawUI.ttf"}; break;
+        case kIndic: names = {L"Nirmala.ttc", L"Nirmala.ttf"}; break;
+        case kKorean: names = {L"malgun.ttf"}; break;
+        case kHan: {  // Chinese and Japanese share codes but not shapes: the user's language decides
+            const LANGID lang = GetUserDefaultUILanguage();
+            names = {L"msyh.ttc", L"msjh.ttc", L"YuGothR.ttc", L"msgothic.ttc", L"simsun.ttc"};
+            if (PRIMARYLANGID(lang) == LANG_JAPANESE) std::swap(names[0], names[2]);
+            else if (PRIMARYLANGID(lang) == LANG_CHINESE && SUBLANGID(lang) != SUBLANG_CHINESE_SIMPLIFIED) std::swap(names[0], names[1]);
+        }
+    }
     wchar_t dir[MAX_PATH] = L"C:\\Windows";
     GetWindowsDirectoryW(dir, MAX_PATH);
     for (const wchar_t* n : names) {
@@ -184,13 +202,15 @@ const std::vector<std::vector<char>>& fallback_fonts() {
         if (f == INVALID_HANDLE_VALUE) continue;
         LARGE_INTEGER size = {};
         GetFileSizeEx(f, &size);
-        std::vector<char> data(static_cast<size_t>(size.QuadPart));
         DWORD got = 0;
-        if (size.QuadPart > 0 && size.QuadPart < 64 * 1024 * 1024 && ReadFile(f, data.data(), static_cast<DWORD>(data.size()), &got, nullptr) && got == data.size())
-            files.push_back(std::move(data));
+        if (size.QuadPart > 0 && size.QuadPart < 64 * 1024 * 1024) {
+            d.resize(static_cast<size_t>(size.QuadPart));
+            if (!ReadFile(f, d.data(), static_cast<DWORD>(d.size()), &got, nullptr) || got != d.size()) d.clear();
+        }
         CloseHandle(f);
+        if (!d.empty()) break;
     }
-    return files;
+    return d;
 }
 }  // namespace
 
@@ -222,15 +242,19 @@ void apply_theme(float scale) {
 
     ImFontAtlas* fa = ImGui::GetIO().Fonts;
     fa->Clear();
-    static std::vector<ImWchar> extra;  // must live until the fonts are built
-    extra.clear();
+    static std::vector<ImWchar> extra[kFallbacks];  // code ranges per font; must live until the fonts are built
+    for (auto& e : extra) e.clear();
     for (size_t i = 0; i < g_extra.size(); i++) {
         if (!g_extra[i]) continue;
         const ImWchar c = static_cast<ImWchar>(i);
-        if (!extra.empty() && extra.back() == c - 1) extra.back() = c;
-        else { extra.push_back(c); extra.push_back(c); }
+        for (const Script& sc : kScripts) {
+            if (c < sc.from || c > sc.to) continue;
+            auto& e = extra[sc.font];
+            if (!e.empty() && e.back() == c - 1) e.back() = c;
+            else { e.push_back(c); e.push_back(c); }
+        }
     }
-    extra.push_back(0);
+    for (auto& e : extra) e.push_back(0);
     static const ImWchar num_ranges[] = {0x0020, 0x007E, 0x00B5, 0x00B5, 0x2013, 0x2013, 0x2212, 0x2212, 0};
     static const ImWchar icon_ranges[] = {0xE700, 0xF8FF, 0};
     // Inter (SIL OFL), embedded: the closest free relative of Apple's system font. Its digits are
@@ -248,12 +272,13 @@ void apply_theme(float scale) {
     };
     auto text_font = [&](int res, float size) {
         ImFont* f = add(res, size, kTextRanges);
-        if (extra.size() < 2) return f;
-        for (const auto& data : fallback_fonts()) {  // each adds the characters the ones before it lack
+        for (int k = 0; k < kFallbacks; k++) {
+            if (extra[k].size() < 2 || fallback_font(k).empty()) continue;
+            const std::vector<char>& data = fallback_font(k);
             ImFontConfig c;
-            c.FontDataOwnedByAtlas = false;
             c.MergeMode = true;
-            fa->AddFontFromMemoryTTF(const_cast<char*>(data.data()), static_cast<int>(data.size()), snap(size * scale), &c, extra.data());
+            fa->AddFontFromMemoryTTF(const_cast<char*>(data.data()), static_cast<int>(data.size()), snap(size * scale), &c, extra[k].data());
+            fa->ConfigData.back().FontDataOwnedByAtlas = false;  // ours: shared by all sizes, and not the atlas' to free
         }
         return f;
     };

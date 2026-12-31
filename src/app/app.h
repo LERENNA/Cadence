@@ -50,7 +50,7 @@ private:
     HWND hwnd_;
     ProfileSet profiles_;
     int sel_ = -1;
-    bool dirty_ = false;
+    bool dirty_ = false, unread_ = false;  // unread_: profiles.ini exists but could not be read
     std::vector<win::DisplayInfo> displays_;
     bool tearing_ = false;
     std::wstring vrr_setting_;

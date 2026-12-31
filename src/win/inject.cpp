@@ -92,7 +92,7 @@ static std::wstring check_bitness(bool wow64) {
 // Anti-cheat starts with or before its game; after this long a scan can be trusted.
 static constexpr double kSettleSeconds = 12.0;
 
-InjectResult attach(DWORD pid, const Profile& profile) {
+InjectResult attach(DWORD pid, const Profile& profile, HANDLE cancel, bool may_wait) {
     InjectResult r;
     r.pid = pid;
     ScanVerdict v = scan_process(pid);
@@ -107,9 +107,14 @@ InjectResult attach(DWORD pid, const Profile& profile) {
     if (v.level == AntiCheat::Installed || (v.level == AntiCheat::None && v.other_running)) {
         // A game that has just started may not have started or loaded its anti-cheat yet: look again later.
         const double age = process_age_s(pid);
-        if (age >= 0 && age < kSettleSeconds) Sleep(static_cast<DWORD>((kSettleSeconds - age) * 1000));
+        if (age >= 0 && age < kSettleSeconds) {
+            if (!may_wait) { r.too_early = true; return r; }
+            const DWORD ms = static_cast<DWORD>((kSettleSeconds - age) * 1000);
+            if (!cancel) Sleep(ms);
+            else if (WaitForSingleObject(cancel, ms) == WAIT_OBJECT_0) { r.error = L"cancelled"; return r; }
+        }
         v = scan_process(pid);
-        if (v.level == AntiCheat::Installed && !profile.single_player) return attach(pid, profile);  // showed up meanwhile: ask
+        if (v.level == AntiCheat::Installed && !profile.single_player) return attach(pid, profile, cancel, may_wait);  // showed up meanwhile: ask
     }
     if (v.blocked()) { r.error = to_wide(v.reason); return r; }
     auto wow = is_wow64(pid);

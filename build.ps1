@@ -12,6 +12,7 @@ param(
     [ValidateSet('Release', 'Debug', 'RelWithDebInfo')][string]$Config = 'Release',
     [ValidateSet('all', 'x64', 'x86')][string]$Arch = 'all',
     [switch]$NoTests,
+    [switch]$Sanitize,  # unit tests only, with AddressSanitizer (finds memory errors)
     [switch]$Package
 )
 $ErrorActionPreference = 'Stop'
@@ -37,14 +38,16 @@ $script
 
 $arches = if ($Arch -eq 'all') { @('x64', 'x86') } else { @($Arch) }
 foreach ($a in $arches) {
-    $dir = "build\$a-$($Config.ToLower())"
+    $dir = "build\$a-$($Config.ToLower())$(if ($Sanitize) { '-asan' })"
     $extra = if ($a -eq 'x86') { '-DCADENCE_BUILD_GUI=OFF' } else { '' }
+    $target = ''
+    if ($Sanitize) { $extra = '-DCADENCE_SANITIZE=ON'; $target = '--target cadence_tests' }
     $test = if ($NoTests) { '' } else { "ctest --test-dir '$dir' --output-on-failure -R core; if (`$LASTEXITCODE) { exit `$LASTEXITCODE }" }
     Write-Host "== $a $Config ==" -ForegroundColor Cyan
     Invoke-InDevShell $a @"
 cmake -S . -B '$dir' -G Ninja -DCMAKE_BUILD_TYPE=$Config $extra
 if (`$LASTEXITCODE) { exit `$LASTEXITCODE }
-cmake --build '$dir'
+cmake --build '$dir' $target
 if (`$LASTEXITCODE) { exit `$LASTEXITCODE }
 $test
 "@

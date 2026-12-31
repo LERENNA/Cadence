@@ -10,6 +10,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 option(CADENCE_BUILD_GUI   "Build the Dear ImGui desktop app" ON)
 option(CADENCE_BUILD_TOOLS "Build paceprobe / rtssctl / cadencectl" ON)
 option(CADENCE_BUILD_TESTS "Build unit tests" ON)
+option(CADENCE_SANITIZE    "AddressSanitizer (unit tests)" OFF)
 
 if(CMAKE_SIZEOF_VOID_P EQUAL 8)
   set(CADENCE_BITS 64)
@@ -27,6 +28,11 @@ if(MSVC)
   # address from a tester can be looked up. Code generation is unchanged.
   add_compile_options("$<$<CONFIG:Release>:/Zi>")
   add_link_options("$<$<CONFIG:Release>:/DEBUG;/OPT:REF;/OPT:ICF;/PDBALTPATH:%_PDB%>")
+endif()
+
+if(CADENCE_SANITIZE)
+  add_compile_options(/fsanitize=address)
+  add_link_options(/INCREMENTAL:NO)
 endif()
 
 set(CADENCE_OUT ${CMAKE_BINARY_DIR}/bin)

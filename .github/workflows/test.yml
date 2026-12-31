@@ -1,0 +1,78 @@
+# Builds Cadence on a clean Windows machine and tests the packaged app there.
+# The machines have no graphics card and no real monitor: Windows renders in software. So this checks that everything
+# works and keeps working, not how smooth it is (tests/integration.ps1 on a real PC does that).
+name: Tests
+on:
+  push:
+    branches: [main, 'ci/**']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: powershell
+jobs:
+  build:
+    name: Build and package
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build 64-bit and 32-bit, unit tests
+        run: ./build.ps1
+      - name: Package
+        run: |
+          ./make-release.ps1
+          New-Item -ItemType Directory -Force stage | Out-Null
+          Copy-Item (Get-ChildItem dist/release -Directory | Select-Object -First 1).FullName stage/package -Recurse
+          New-Item -ItemType Directory stage/tools | Out-Null
+          Copy-Item build/x64-release/bin/paceprobe.exe, build/x86-release/bin/paceprobe32.exe, build/x64-release/bin/cadence_hwtests.exe stage/tools
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cadence
+          path: stage
+          if-no-files-found: error
+
+  app:
+    name: ${{ matrix.part }} (${{ matrix.os }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+        part: [start, limit, life, soak]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cadence
+          path: stage
+      - name: Test
+        run: ./tests/package.ps1 -Package stage/package -Tools stage/tools -Part ${{ matrix.part }} -Out results
+      - name: This machine (timers and displays, information only)
+        if: matrix.part == 'start'
+        continue-on-error: true
+        run: |
+          ./stage/tools/cadence_hwtests.exe
+          ./stage/package/cadencectl.exe displays
+          exit 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: results-${{ matrix.part }}-${{ matrix.os }}
+          path: results
+          if-no-files-found: ignore
+
+  memory-errors:
+    name: Unit tests with AddressSanitizer
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: ./build.ps1 -Arch x64 -Config RelWithDebInfo -Sanitize

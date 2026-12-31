@@ -10,7 +10,9 @@ param(
     [int]$Seconds = 8,
     # Name for the test game. Use another one when an installed Cadence auto-attaches paceprobe.exe.
     [string]$ProbeName = 'paceprobe',
-    [string]$Out = ''
+    [string]$Out = '',
+    # Run only these cases, e.g. -Only front,vrr. Lets several runs share the work, each with its own -ProbeName.
+    [string]$Only = ''
 )
 $ErrorActionPreference = 'Stop'
 $Bin = (Resolve-Path $Bin).Path
@@ -20,10 +22,15 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 $probe = Join-Path $Bin 'paceprobe.exe'
 if ($ProbeName -ne 'paceprobe') { $copy = Join-Path $Bin "$ProbeName.exe"; Copy-Item $probe $copy -Force; $probe = $copy }
 $fail = 0
+$ran = 0
+$names = @($Only -split '[, ]+' -ne '')
+function Wanted([string]$name) { $names.Count -eq 0 -or $names -contains $name }
 
 function Stop-Probe { Get-Process $ProbeName -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $probe } | Stop-Process -Force -ErrorAction SilentlyContinue }
 
 function Run-Case([string]$name, [string[]]$ctlArgs, [string]$probeArgs = '', [scriptblock]$check) {
+    if (-not (Wanted $name)) { return }
+    $script:ran++
     Stop-Probe
     Write-Host "== $name" -ForegroundColor Cyan
     $life = $Seconds + 6
@@ -62,19 +69,23 @@ Run-Case 'refresh'    @('--mode', 'refresh', '--fps', $Fps) '' { param($t, $s) $
 Run-Case 'd3d12-front' @('--mode', 'precision', '--placement', 'front', '--fps', $Fps) '--d3d12' $near
 
 # Attach to an already running game + live mode change.
-Stop-Probe
-Write-Host '== attach + live set' -ForegroundColor Cyan
-$p = Start-Process $probe -ArgumentList "--windowed --seconds $($Seconds + 10)" -PassThru
-Start-Sleep -Seconds 2
-& $ctl attach --mode precision --placement front --fps $Fps --pid $p.Id | Out-Host
-Start-Sleep -Seconds 1
-& $ctl set --fps 45 --pid $p.Id | Out-Host
-$t = & $ctl record --seconds 4 --pid $p.Id
-$t | Out-Host
-if ([math]::Abs((Avg ($t -join "`n")) - 45) -gt 0.1) { Write-Host '  FAIL attach/set' -ForegroundColor Red; $fail++ } else { Write-Host '  ok' -ForegroundColor Green }
-Stop-Probe
+if (Wanted 'attach') {
+    $ran++
+    Stop-Probe
+    Write-Host '== attach + live set' -ForegroundColor Cyan
+    $p = Start-Process $probe -ArgumentList "--windowed --seconds $($Seconds + 10)" -PassThru
+    Start-Sleep -Seconds 2
+    & $ctl attach --mode precision --placement front --fps $Fps --pid $p.Id | Out-Host
+    Start-Sleep -Seconds 1
+    & $ctl set --fps 45 --pid $p.Id | Out-Host
+    $t = & $ctl record --seconds 4 --pid $p.Id
+    $t | Out-Host
+    if ([math]::Abs((Avg ($t -join "`n")) - 45) -gt 0.1) { Write-Host '  FAIL attach/set' -ForegroundColor Red; $fail++ } else { Write-Host '  ok' -ForegroundColor Green }
+    Stop-Probe
+}
 
 Write-Host ''
 Write-Host "CSV files: $Out"
+if (-not $ran) { Write-Host "no case matches '$Only'" -ForegroundColor Red; exit 1 }
 if ($fail) { Write-Host "$fail case(s) FAILED" -ForegroundColor Red; exit 1 }
-Write-Host 'all integration cases passed' -ForegroundColor Green
+Write-Host "$ran integration case(s) passed" -ForegroundColor Green

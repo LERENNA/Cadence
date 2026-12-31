@@ -1,7 +1,11 @@
-# Cadence 3.3.0 - tester guide
+# Cadence 3.3.1 - tester guide
 
 Thanks for testing! Cadence is a frame limiter for Windows that focuses on **even frame pacing**
 (consistent frametimes) rather than maximum FPS, like RTSS or framepacer. This is a test build.
+
+**New in 3.3.1:**
+- First public version. Cadence is now open source under the MIT license: https://github.com/LERENNA/Cadence.
+  The program works the same as 3.3.0.
 
 **New in 3.3.0:**
 - **Overlay and mini window.** The window-in-a-corner button at the top shows FPS, 1% and 0.1% lows, frame time and

@@ -18,12 +18,14 @@
 #include "win/process.h"
 #include "win/handle.h"
 #include "win/vrr.h"
+#include "overlay.h"
 
 struct ImVec2;
 
 namespace cadence::app2 {
 
 constexpr UINT WM_CADENCE2_WATCH = WM_APP + 1;
+constexpr UINT WM_CADENCE2_SHOW = WM_APP + 3;  // show the main window
 
 struct AppSettings {
     bool always_on_top = false;
@@ -34,6 +36,7 @@ struct AppSettings {
     float graph_seconds = 10.0f;
     std::string selected;  // exe of the selected profile
     bool advanced = false;     // which of the two views is shown
+    overlay::Settings overlay;
     int theme = 0;             // 0 follow Windows, 1 light, 2 dark
     int vrr_override = 0;      // 0 automatic, 1 variable refresh, 2 fixed refresh
     SIZE simple_size = {740, 416}, advanced_size = {1040, 640};  // unscaled window sizes
@@ -59,6 +62,9 @@ public:
     void draw();
     void on_watch_event();
     void on_display_change();
+    // Keeps the overlay or mini window current, also while the main window is hidden. Returns the wait in ms.
+    unsigned tick_overlay();
+    void toggle_overlay();
     // Milliseconds the main loop may sleep before the next frame.
     unsigned frame_interval() const;
     const AppSettings& settings() const { return cfg_; }
@@ -79,6 +85,7 @@ private:
     void draw_simple();
     void draw_simple_graph(ImVec2 a, ImVec2 b);
     void draw_display_popup();
+    void draw_overlay_popup();
     const win::DisplayInfo* game_display() const;
     DisplayCaps caps() const;
     struct VrrStatus { int level; std::string label, detail; };  // level: 0 neutral, 1 ready, 2 on, 3 needs attention
@@ -199,6 +206,8 @@ private:
     struct Live { bool valid = false, has_display = false; double fps = 0, frametime = 0, latency = 0, display = 0; };
     Live live_;
     RecordSummary sum_;
+    overlay::Data odata_;
+    double lows_at_ = 0;
     double stats_at_ = 0;
     DWORD stats_pid_ = 0;
     // title strip geometry (client pixels), for hit testing

@@ -195,6 +195,13 @@ void App2::draw_titlebar() {
     }
     if (tool("##settings", icon::gear, "Settings")) page_ = Page::Settings;
     if (tool("##theme", ui::dark() ? icon::sun : icon::moon, ui::dark() ? "Light mode" : "Dark mode")) { cfg_.theme = ui::dark() ? 1 : 2; save_app_settings(); }
+    if (tool("##overlay", icon::overlay, cfg_.overlay.mode ? "Overlay is on" : "Show FPS and lows while you play")) ImGui::OpenPopup("overlay");
+    {
+        const RECT r = strip_controls_.back();
+        if (cfg_.overlay.mode) dl->AddCircleFilled(ImVec2((r.left + r.right) * 0.5f, r.bottom - 3.0f * S()), 2 * S(), col::accent);
+        ImGui::SetNextWindowPos(ImVec2(static_cast<float>(r.right), r.bottom + 6 * S()), 0, ImVec2(1, 0));
+        draw_overlay_popup();
+    }
     if (cfg_.advanced) {
         if (tool("##pin", cfg_.always_on_top ? icon::pinned : icon::pin, cfg_.always_on_top ? "Staying on top of other windows. Click to turn off." : "Keep on top of your game"))
             set_always_on_top(!cfg_.always_on_top);
@@ -369,6 +376,47 @@ void App2::draw_header(float x, float y, float w) {
         if (ui::Button("##apply", nullptr, "Disarm", Kind::Plain, bs)) { p->auto_attach = false; save_profiles_now(); }
         ui::Tip("Armed for the next launch. Click to stop waiting for this game.");
     }
+}
+
+void App2::draw_overlay_popup() {
+    begin_menu_style();
+    if (ImGui::BeginPopup("overlay")) {
+        ui::popup_glass();
+        auto& o = cfg_.overlay;
+        static const ui::Option items[] = {{"Off", "Nothing on top of your game."},
+                                           {"In-game overlay", "In a corner of the game. Clicks go through to the game."},
+                                           {"Mini window", "Always on top. Drag it anywhere, also to another screen."}};
+        const float w = std::min(392 * S(), ImGui::GetMainViewport()->Size.x - 60 * S());
+        int mode = o.mode;
+        if (ui::Options("mode", &mode, items, 3, w)) {
+            if (o.mode) o.last_mode = o.mode;
+            o.mode = mode;
+            if (mode) o.last_mode = mode;
+            save_app_settings();
+        }
+        auto row = [&](const char* label, const char* id, int* v, const char* const* names, int n) {
+            ImGui::Dummy(ImVec2(0, 4 * S()));
+            const ImVec2 p = ImGui::GetCursorScreenPos();
+            ui::text_at(ImVec2(p.x + 12 * S(), p.y + (34 * S() - ui::small_()->FontSize) * 0.5f), ui::small_(), col::dim, label);
+            ImGui::SetCursorScreenPos(ImVec2(p.x + 76 * S(), p.y));
+            if (ui::Segmented(id, v, names, n, w - 84 * S())) save_app_settings();
+            ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + 34 * S()));
+        };
+        if (o.mode) {
+            static const char* const looks[] = {"One line", "With graph"};
+            static const char* const sizes[] = {"Small", "Medium", "Large"};
+            static const char* const corners[] = {"Top left", "Top right", "Low left", "Low right"};
+            row("Look", "look", &o.graph, looks, 2);
+            row("Size", "size", &o.size, sizes, 3);
+            if (o.mode == overlay::OnGame) row("Corner", "corner", &o.corner, corners, 4);
+        }
+        ImGui::Dummy(ImVec2(0, 6 * S()));
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        ui::text_at(ImVec2(p.x + 12 * S(), p.y), ui::small_(), col::dim, "Ctrl+Alt+O shows or hides it while you play.");
+        ImGui::Dummy(ImVec2(w, ui::small_()->FontSize + 4 * S()));
+        ImGui::EndPopup();
+    }
+    end_menu_style();
 }
 
 void App2::draw_presets_popup() {

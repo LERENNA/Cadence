@@ -31,6 +31,14 @@ sun/moon button, or follow Windows (Settings, App). The glass needs Windows 11 2
 (`%APPDATA%\Cadence\profiles.ini`) and the same in-game DLL; don't run both with automatic limiting on
 for the same game.
 
+### Overlay and mini window
+
+The window-in-a-corner button shows FPS, 1% and 0.1% lows (last minute), frame time, VRR and a small graph while you play:
+an *in-game overlay* whose clicks reach the game, or a *mini window* to drag anywhere (double-click opens Cadence,
+right-click for its menu). **Ctrl+Alt+O** shows or hides it; the shortcut is only taken once you have used the overlay.
+Nothing is drawn inside the game. Measured over a borderless fullscreen test game with G-SYNC: VRR stayed on, 138.23 FPS
+with and without the overlay.
+
 ### Suggested frame rates
 
 - **VRR display:** `Hz - Hz²/3600`, for example 138.23 on 143.99 Hz and 116 on 120 Hz. This is the

@@ -112,8 +112,9 @@ Works with Precision and VRR optimized. OLED gamma shifts with the refresh rate,
 flickers. The hook watches one-second windows:
 
 - more than 15 % of frames late for two windows: the cap drops to a rate about 88 % of frames can meet;
-- on time, with CPU and Present time to spare: the cap rises 6 % per step. A step that fails doubles the wait
-  before the next try (5 s up to 4 min), so the cap does not oscillate;
+- after three calm seconds the cap goes straight back to the target, since most slow phases are loading screens.
+  If that fails, it climbs 6 % per step instead. Every failure doubles the wait before the next try (up to 4 min), so
+  the cap does not oscillate;
 - it never rests between 0.92 and 1.1 x the display's minimum VRR rate. Below that rate the display repeats
   frames, and crossing the boundary is a jump in refresh. A game at 43 FPS on a 48-144 Hz display is held just
   below the band, where every frame is shown twice;

@@ -40,6 +40,7 @@ const UINT WM_SHOW_INSTANCE = RegisterWindowMessageW(L"Cadence2.ShowInstance");
 // Developer instance only: synthetic input for UI tests (never touches the real mouse).
 const UINT WM_DEV_INPUT = RegisterWindowMessageW(L"Cadence.DevInput");
 constexpr UINT_PTR kSizeTimer = 1;
+constexpr int kOverlayKey = 1;  // Ctrl+Alt+O
 
 ID3D11Device* g_dev = nullptr;
 ID3D11DeviceContext* g_ctx = nullptr;
@@ -311,6 +312,12 @@ LRESULT WINAPI WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case WM_POWERBROADCAST:
             if (w == PBT_APMRESUMEAUTOMATIC && g_app) g_app->on_display_change();
             return TRUE;
+        case cadence::app2::WM_CADENCE2_SHOW:
+            show_window(h);
+            return 0;
+        case WM_HOTKEY:
+            if (w == kOverlayKey && g_app) g_app->toggle_overlay();
+            return 0;
         case cadence::app2::WM_CADENCE2_WATCH:
             if (g_app) g_app->on_watch_event();
             return 0;
@@ -433,10 +440,19 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
     cadence::diag::startup(hwnd, g_scale, g_dev, g_warp);
     cadence::diag::start_watchdog();
 
+    // One empty frame: sets up ImGui's drawing tables, so the overlay works when starting in the tray.
+    ImGui_ImplDX11_NewFrame();
+    ImGui_ImplWin32_NewFrame();
+    ImGui::NewFrame();
+    ImGui::EndFrame();
+    cadence::overlay::init(inst, hwnd, g_dev, g_ctx, dev);
+    bool key = false;  // the shortcut is only taken while the overlay is in use
+    unsigned overlay_wait = 0;
+
     bool running = true;
     while (running) {
         // Hidden in the tray: only wake for messages (auto-attach runs on its own thread).
-        DWORD timeout = g_hidden ? INFINITE : (g_app->frame_interval());
+        DWORD timeout = std::min<DWORD>(g_hidden ? INFINITE : g_app->frame_interval(), overlay_wait);
         cadence::diag::idle_begin();
         MsgWaitForMultipleObjects(0, nullptr, FALSE, timeout, QS_ALLINPUT);
         cadence::diag::idle_end();
@@ -447,12 +463,20 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
             if (msg.message == WM_QUIT) running = false;
         }
         if (!running) break;
+        const auto& os = g_app->settings().overlay;
+        if (!key && os.mode) key = RegisterHotKey(hwnd, kOverlayKey, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'O') != 0;
+        static ULONGLONG overlay_at = 0;
+        if (const ULONGLONG t = GetTickCount64(); t >= overlay_at || !os.mode) {
+            overlay_wait = g_app->tick_overlay();
+            overlay_at = overlay_wait == INFINITE ? 0 : t + overlay_wait;
+        } else overlay_wait = static_cast<unsigned>(overlay_at - t);
         g_hidden = !IsWindowVisible(hwnd);  // source of truth: the window itself
         if (g_hidden || IsIconic(hwnd)) { cadence::diag::tick(hwnd, g_hidden, false); continue; }
         cadence::diag::tick(hwnd, g_hidden, true);
         render_frame();
     }
     Shell_NotifyIconW(NIM_DELETE, &g_nid);
+    cadence::overlay::shutdown();
     g_app.reset();
     cadence::glass::shutdown();
     ImGui_ImplDX11_Shutdown();

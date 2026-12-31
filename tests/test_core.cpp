@@ -644,6 +644,22 @@ TEST(steady_cap_stops_refresh_swings) {
     CHECK_NEAR(r.cap.fps(), 138.24, 0);
 }
 
+TEST(steady_cap_returns_quickly_after_a_loading_screen) {
+    SteadyRun r;
+    r.cap.configure(138.24, 48);
+    auto play = [&](double) { return 0.004 + (r.rnd() < 0.02 ? 0.02 : 0); };  // easy scene with a hitch in 2 % of frames
+    r.run(20, play);
+    CHECK_NEAR(r.cap.fps(), 138.24, 0);
+    r.run(6, [&](double) { return 0.030 + 0.02 * r.rnd(); });  // 20-33 FPS while loading
+    CHECK(r.cap.fps() < 60);
+    r.run(6, play);
+    CHECK_NEAR(r.cap.fps(), 138.24, 0);
+    // A second loading screen soon after: still back within half a minute.
+    r.run(6, [&](double) { return 0.030 + 0.02 * r.rnd(); });
+    r.run(30, play);
+    CHECK_NEAR(r.cap.fps(), 138.24, 0);
+}
+
 TEST(steady_cap_does_not_oscillate) {
     SteadyRun r;
     r.cap.configure(138.24, 48);

@@ -111,6 +111,7 @@ bool SteadyCap::on_frame(double interval, double busy) {
     if (target_ <= 0 || interval <= 0) return false;
     since_change_ += interval;
     since_raise_ += interval;
+    since_full_ += interval;
     if (interval > 0.25) {  // loading pause, alt-tab: says nothing about the sustainable rate
         n_ = late_ = 0;
         window_s_ = 0;
@@ -137,8 +138,13 @@ bool SteadyCap::end_window() {
     };
     const double late = static_cast<double>(late_) / n_;
     bad_ = late > 0.15 ? bad_ + 1 : 0;
-    good_ = late < 0.03 ? good_ + 1 : 0;
+    good_ = late < 0.06 ? good_ + 1 : 0;  // a few hitches a second are the game's, not a matter of rate
     if (since_raise_ > 15.0) hold_ = std::max(kBaseHold, hold_ * (good_ >= 15 ? 0.995 : 1.0));
+    if (full_try_ && since_raise_ > 4.0 && late < 0.06) {  // back at the target and holding: a success
+        full_try_ = false;
+        since_full_ = 1e9;
+        full_hold_ = 20;
+    }
     // A failed raise is undone after one bad second; anything else needs two in a row.
     const bool failed_raise = since_raise_ < 15.0;
     if (bad_ >= (failed_raise ? 1 : 2) && cap_ > kFloor) {
@@ -146,10 +152,19 @@ bool SteadyCap::end_window() {
         cap_ = std::min(cap_ * 0.96, sustainable);
         if (in_band(cap_)) cap_ = band_lo_;
         cap_ = std::min(target_, std::max(kFloor, cap_));
-        if (failed_raise) hold_ = std::min(kMaxHold, hold_ * 2);
+        if (failed_raise && full_try_) full_hold_ = std::min(kMaxHold, full_hold_ * 2);
+        else if (failed_raise) hold_ = std::min(kMaxHold, hold_ * 2);
+        full_try_ = false;
         since_change_ = 0;
         since_raise_ = 1e9;
         bad_ = good_ = 0;
+        return true;
+    }
+    if (cap_ < target_ && good_ >= 3 && since_full_ >= full_hold_ && pct(busy_, 0.95) < 0.92 / target_) {
+        cap_ = target_;
+        since_change_ = since_raise_ = since_full_ = 0;
+        full_try_ = true;
+        good_ = 0;
         return true;
     }
     if (cap_ < target_ && good_ >= 3 && since_change_ >= hold_) {

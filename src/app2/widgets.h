@@ -49,6 +49,7 @@ constexpr const char* check = "\xEE\x9C\xBE";       // E73E
 constexpr const char* search = "\xEE\x9C\xA1";      // E721
 constexpr const char* stats = "\xEE\xA7\x92";       // E9D2
 constexpr const char* more = "\xEE\x9C\x92";        // E712
+constexpr const char* overlay = "\xEE\xB9\x89";     // EE49
 constexpr const char* sun = "\xEE\x9C\x86";         // E706
 constexpr const char* moon = "\xEE\x9C\x88";        // E708
 constexpr const char* win_min = "\xEE\xA4\xA1";     // E921

@@ -58,9 +58,10 @@ CapFit cap_fit(const DisplayCaps& d, double fps, int* repeat = nullptr);
 // Holds a cap the game can really sustain, so a VRR display's refresh stops swinging. A swinging
 // refresh is what makes OLED panels flicker: their gamma shifts with the refresh rate.
 //
-// Sustained lateness lowers the cap to a rate most frames can meet. With enough spare time the
-// cap climbs back in small steps; a step that fails doubles the wait before the next try, so
-// the cap does not oscillate. Single hitches and loading pauses are ignored.
+// Sustained lateness lowers the cap to a rate most frames can meet. A few calm seconds later it goes
+// straight back to the target: most slow phases are loading screens or short scenes. If that fails the
+// game really is slower, and the cap climbs in small steps instead; every failure doubles the wait
+// before the next try, so it does not oscillate. Single hitches and pauses are ignored.
 class SteadyCap {
 public:
     // vrr_min_hz: lower end of the display's VRR range, 0 = unknown. Below it the display repeats
@@ -82,6 +83,8 @@ private:
     float interval_[kMax] = {}, busy_[kMax] = {};
     int n_ = 0, late_ = 0, bad_ = 0, good_ = 0;
     double window_s_ = 0, since_change_ = 0, since_raise_ = 1e9, hold_ = kBaseHold;
+    double since_full_ = 1e9, full_hold_ = 20;  // tries to go straight back to the target
+    bool full_try_ = false;
 };
 
 }  // namespace cadence

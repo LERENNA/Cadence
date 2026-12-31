@@ -134,6 +134,12 @@ void App2::load_app_settings() {
         else if (k == "graph_seconds") cfg_.graph_seconds = std::clamp(static_cast<float>(std::atof(v.c_str())), 2.0f, 60.0f);
         else if (k == "selected") cfg_.selected = v;
         else if (k == "advanced") cfg_.advanced = b;
+        else if (k == "overlay") cfg_.overlay.mode = std::clamp(std::atoi(v.c_str()), 0, 2);
+        else if (k == "overlay_last") cfg_.overlay.last_mode = std::clamp(std::atoi(v.c_str()), 1, 2);
+        else if (k == "overlay_corner") cfg_.overlay.corner = std::clamp(std::atoi(v.c_str()), 0, 3);
+        else if (k == "overlay_graph") cfg_.overlay.graph = b;
+        else if (k == "overlay_size") cfg_.overlay.size = std::clamp(std::atoi(v.c_str()), 0, 2);
+        else if (k == "overlay_pos") { int ox = 0, oy = 0; if (std::sscanf(v.c_str(), "%d,%d", &ox, &oy) == 2) { cfg_.overlay.x = ox; cfg_.overlay.y = oy; } }
         else if (k == "theme") cfg_.theme = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "vrr_override") cfg_.vrr_override = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "simple_size_wide" || k == "advanced_size_wide") {
@@ -158,6 +164,10 @@ void App2::save_app_settings() {
     s += "stats_tab=" + std::to_string(cfg_.stats_tab) + "\n";
     s += "graph_seconds=" + std::string(b) + "\n";
     s += "advanced=" + std::string(cfg_.advanced ? "1" : "0") + "\n";
+    const auto& o = cfg_.overlay;
+    s += "overlay=" + std::to_string(o.mode) + "\noverlay_last=" + std::to_string(o.last_mode) + "\noverlay_corner=" + std::to_string(o.corner) +
+         "\noverlay_graph=" + std::to_string(o.graph) + "\noverlay_size=" + std::to_string(o.size) + "\n";
+    if (o.x != INT_MIN) s += "overlay_pos=" + std::to_string(o.x) + "," + std::to_string(o.y) + "\n";
     s += "theme=" + std::to_string(cfg_.theme) + "\n";
     s += "vrr_override=" + std::to_string(cfg_.vrr_override) + "\n";
     s += "simple_size_wide=" + std::to_string(cfg_.simple_size.cx) + "x" + std::to_string(cfg_.simple_size.cy) + "\n";
@@ -170,6 +180,60 @@ void App2::set_always_on_top(bool on) {
     cfg_.always_on_top = on;
     SetWindowPos(hwnd_, on ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     save_app_settings();
+}
+
+void App2::toggle_overlay() {
+    auto& o = cfg_.overlay;
+    if (o.mode) { o.last_mode = o.mode; o.mode = overlay::Off; }
+    else o.mode = o.last_mode;
+    save_app_settings();
+}
+
+unsigned App2::tick_overlay() {
+    if (overlay::take_changes(cfg_.overlay)) save_app_settings();
+    if (!cfg_.overlay.mode) return overlay::update(cfg_.overlay, odata_);
+    poll_job();
+    if (session_ && !session_->alive()) { notify(u8(session_->exe()) + " closed"); close_session(); }
+    overlay::Data& d = odata_;
+    if (!session_) d = {};
+    else {
+        session_->poll();
+        refresh_stats();
+        if (const auto* g = game_display()) vrr_.watch(g->gdi_name, session_->pid());
+        const auto& rec = session_->recent();
+        const auto& st = session_->shared().status;
+        const double f = session_->qpc_freq();
+        d.game_pid = session_->pid();
+        d.live = live_.valid && rec.size() > 2;
+        d.limited = st.effective_fps > 0;
+        d.fps = live_.fps;
+        d.frametime = live_.frametime;
+        d.target_ms = st.effective_fps > 0 ? 1000.0 / st.effective_fps : live_.frametime;
+        const VrrState v = vrr_.reading().now;
+        d.vrr = v == VrrState::Active ? 2 : v == VrrState::Ready ? 1 : 0;
+        if (d.live && now_s() - lows_at_ > 0.5) {  // lows over the last minute
+            lows_at_ = now_s();
+            const int64_t from = rec.back().present_start - static_cast<int64_t>(60 * f);
+            std::vector<double> iv;
+            iv.reserve(rec.size());
+            for (size_t i = rec.size() - 1; i > 0 && rec[i].present_start >= from; i--) iv.push_back((rec[i].present_start - rec[i - 1].present_start) * 1e3 / f);
+            const IntervalSummary s = summarize_intervals(iv, 0);
+            d.low1 = s.low1_fps;
+            d.low01 = s.low01_fps;
+        }
+        d.graph.assign(overlay::kGraphColumns, 0.0f);
+        if (d.live && cfg_.overlay.graph) {
+            // Columns are tied to absolute time, so the line slides instead of shimmering.
+            const double span = 6.0 * f / overlay::kGraphColumns;
+            const int64_t last = static_cast<int64_t>(rec.back().present_start / span);
+            for (size_t i = rec.size() - 1; i > 0; i--) {
+                const int64_t c = overlay::kGraphColumns - 1 - (last - static_cast<int64_t>(rec[i].present_start / span));
+                if (c < 0) break;
+                d.graph[c] = std::max(d.graph[c], static_cast<float>((rec[i].present_start - rec[i - 1].present_start) * 1e3 / f));
+            }
+        }
+    }
+    return overlay::update(cfg_.overlay, d);
 }
 
 void App2::set_view(bool advanced) {

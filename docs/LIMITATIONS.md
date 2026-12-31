@@ -33,6 +33,8 @@
 - **Frame generation (DLSS-G, FSR 3 FG).** The hook sees the final output stream, so the cap applies
   to output frames including generated ones. The *Frame generation* limiter type handles this. The multiplier
   comes from the NVIDIA driver; for FSR it may have to be set by hand. Not yet tested in a DLSS or FSR game.
+- **Overlay.** It is a window drawn by Windows, so exclusive fullscreen (mostly older games) can cover it. On systems
+  without hardware overlay planes, any window on top of a game can add a little delay.
 - **Reflex.** Without latency markers from the game, Reflex can only place its wait after Present. Whether the game has its
   own Reflex is decided when settings are applied, so apply again after changing it in the game.
 - **Unloading.** The DLL pins itself and stays loaded until the game exits. Removing vtable hooks

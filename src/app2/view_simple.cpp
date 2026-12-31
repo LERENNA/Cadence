@@ -24,23 +24,6 @@ std::string num(double v, const char* f = "%.6g") {
     return b;
 }
 
-// Centred, word-wrapped small text. Returns its height.
-float centred(float cx, float y, float max_w, ImU32 c, const std::string& s) {
-    ImFont* f = ui::small_();
-    const char *p = s.c_str(), *end = p + s.size();
-    float h = 0;
-    while (p < end) {
-        const char* e = f->CalcWordWrapPositionA(1.0f, p, end, max_w);
-        if (e == p) e = end;
-        const std::string line(p, e);
-        ui::text_at(ImVec2(cx - ui::measure(f, line.c_str()).x * 0.5f, y + h), f, c, line.c_str());
-        h += f->FontSize + 3 * S();
-        p = e;
-        while (p < end && *p == ' ') p++;
-    }
-    return h;
-}
-
 }  // namespace
 
 // ================================================================ what the display can do
@@ -126,6 +109,7 @@ void App2::draw_display_popup() {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8 * S(), 8 * S()));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
     if (ImGui::BeginPopup("display")) {
+        ui::popup_glass();
         const float w = std::min(360 * S(), ImGui::GetMainViewport()->Size.x - 64 * S());
         if (const auto* d = game_display()) {
             const ImVec2 o = ImGui::GetCursorScreenPos();
@@ -148,42 +132,48 @@ void App2::draw_display_popup() {
 }
 
 // ================================================================ the view
+// Controls on the left, what the game does on the right; everything fits 16:9.
 void App2::draw_simple() {
     sync_fps_box();
     Profile* p = selected();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float W = ImGui::GetWindowWidth(), H = ImGui::GetWindowHeight();
-    const float w = std::min(W - 48 * S(), 440 * S()), x = std::floor((W - w) * 0.5f), cx = std::floor(W * 0.5f);
+    const float m = 22 * S(), top = 54 * S(), bar_h = 44 * S(), by = H - m - bar_h;
+    const float lw = std::clamp(W * 0.37f, 264 * S(), 340 * S()), x = m, rx = m + lw + 22 * S(), rw = W - m - rx;
     const DisplayCaps dc = caps();
     const auto opts = cap_options(dc);
 
-    // Game and state.
-    draw_target_button(cx, 56 * S(), w, 0.5f);
+    // ---- left: game, number, suggestions, button
+    draw_target_button(x, top - 2 * S(), lw, 0);
     bool is_live = false;
     const std::string status = status_text(&is_live);
-    const float stw = std::min(ui::measure(ui::small_(), status.c_str()).x, w - 16 * S()), sx = cx - (stw + 14 * S()) * 0.5f, sy = 95 * S();
-    const ImVec2 dot(sx + 3 * S(), sy + ui::small_()->FontSize * 0.5f + S());
+    const float sy = top + 34 * S();
+    const ImVec2 dot(x + 4 * S(), sy + ui::small_()->FontSize * 0.5f);
     if (is_live) dl->AddCircleFilled(dot, 3.5f * S(), col::accent);
-    else dl->AddCircle(dot, 3.5f * S(), p && p->auto_attach && !session_ ? col::accent : col::faint, 0, 1.4f * S());
-    ui::text_fit(ImVec2(sx + 14 * S(), sy), stw + S(), ui::small_(), col::dim, status.c_str());
+    else dl->AddCircle(dot, 3.2f * S(), p && p->auto_attach && !session_ ? col::accent : col::faint, 0, 1.4f * S());
+    const float stw = ui::text_fit(ImVec2(x + 15 * S(), sy), lw - 15 * S(), ui::small_(), col::dim, status.c_str());
+    ImGui::SetCursorPos(ImVec2(x, sy - 2 * S()));
+    ImGui::InvisibleButton("##status", ImVec2(stw + 15 * S(), ui::small_()->FontSize + 4 * S()));
+    ui::Tip(status.c_str());
 
     // The number. Click it to type any rate, decimals included.
     const bool vrr_mode = p && p->pacer.mode == Mode::VrrOptimized;
     const double target = !p ? (opts.empty() ? 60.0 : opts[0].fps) : vrr_mode ? p->effective_fps(display_hz()) : fps_box_;
     if (!fps_editing_) std::snprintf(fps_text_, sizeof fps_text_, vrr_mode ? "%.2f" : "%.6g", target);
-    const float ny = 122 * S(), nh = 70 * S(), pad = 12 * S();
+    const float gap_total = by - (sy + 18 * S()) - (72 + 34 + 40) * S();  // spare height, shared out
+    const float ny = sy + 18 * S() + std::max(4 * S(), gap_total * 0.30f), nh = 72 * S(), pad = 12 * S();
     const float tw = std::max(ui::measure(ui::num_xl(), fps_text_).x, 30 * S()), uw = ui::measure(ui::small_(), "FPS").x;
-    const float nx = std::floor(cx - (tw + 8 * S() + uw) * 0.5f);
+    const float nx = x - 2 * S();
     ImGui::SetCursorPos(ImVec2(nx - pad, ny));
     ImGui::PushFont(ui::num_xl());
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(pad, (nh - ui::num_xl()->FontSize) * 0.5f + 2 * S()));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(pad, (nh - ui::num_xl()->FontSize) * 0.5f));
     for (int c : {ImGuiCol_FrameBg, ImGuiCol_FrameBgHovered, ImGuiCol_FrameBgActive}) ImGui::PushStyleColor(c, 0u);
     ImGui::SetNextItemWidth(tw + pad * 2 + 3 * S());
     ImGui::BeginDisabled(!p);
     ImGui::PushStyleVar(ImGuiStyleVar_DisabledAlpha, 1.0f);
     const ImVec2 na(nx - pad, ny), nb(nx + tw + 8 * S() + uw + pad, ny + nh);
     const float nt = ui::approach(ImGui::GetID("numbg"), p && (fps_editing_ || (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(na, nb))) ? 1.0f : 0.0f);
-    dl->AddRectFilled(na, nb, ui::alpha(col::surface, nt), 12 * S());
+    dl->AddRectFilled(na, nb, ui::alpha(col::veil, 0.06f * nt), 20 * S());
     ImGui::InputText("##target_fps", fps_text_, sizeof fps_text_, ImGuiInputTextFlags_CharsDecimal | ImGuiInputTextFlags_AutoSelectAll);
     ImGui::PopStyleVar();
     ImGui::EndDisabled();
@@ -194,7 +184,7 @@ void App2::draw_simple() {
     ImGui::PopStyleVar();
     ImGui::PopFont();
     if (!fps_editing_) ui::Tip("Click to type any frame rate, for example 59.94. 0 means no limit.");
-    ui::text_at(ImVec2(nx + tw + 8 * S(), ny + (nh - ui::num_xl()->FontSize) * 0.5f + 2 * S() + ui::num_xl()->Ascent - ui::small_()->Ascent), ui::small_(), col::dim, "FPS");
+    ui::text_at(ImVec2(nx + tw + 8 * S(), ny + (nh - ui::num_xl()->FontSize) * 0.5f + ui::num_xl()->Ascent - ui::small_()->Ascent), ui::small_(), col::dim, "FPS");
     if (commit) {
         const double v = std::clamp(std::atof(fps_text_), 0.0, 1000.0);
         const bool best = !opts.empty() && std::fabs(v - opts[0].fps) < 0.005;
@@ -202,7 +192,7 @@ void App2::draw_simple() {
     }
 
     // Suggestions for this display. The first one is the recommendation.
-    float y = 204 * S();
+    float y = ny + nh + std::max(4 * S(), gap_total * 0.18f);
     if (!opts.empty()) {
         std::string labels[6];
         const char* names[6];
@@ -215,87 +205,39 @@ void App2::draw_simple() {
         }
         ImGui::BeginDisabled(!p);
         ImGui::SetCursorPos(ImVec2(x, y));
-        const ImVec2 sp = ImGui::GetCursorScreenPos();
-        if (ui::Segmented("caps", &sel, names, n, w)) set_target(opts[sel].fps, opts[sel].mode);
-        // The recommendation carries a small mark.
-        dl->AddCircleFilled(ImVec2(sp.x + 12 * S(), sp.y + 17 * S()), 2.5f * S(), p ? col::accent : col::faint);
+        if (ui::Segmented("caps", &sel, names, n, lw)) set_target(opts[sel].fps, opts[sel].mode);
         ImGui::EndDisabled();
-        y += 46 * S();
+        y += 42 * S();
     }
     int nth = 1;
     const CapFit fit = cap_fit(dc, target, &nth);
     const std::string hz = num(std::round(dc.hz));
     const bool rec = !opts.empty() && std::fabs(target - opts[0].fps) < 0.02;
-    std::string why;
+    std::string why, more;
     switch (fit) {
-        case CapFit::VrrBest: why = "Recommended for your " + hz + " Hz VRR display. Just under its limit, so motion stays smooth and input delay low."; break;
-        case CapFit::VrrInRange: why = "Your display will refresh " + num(target) + " times a second, in step with the game."; break;
-        case CapFit::VrrRepeated: why = "Below your display's VRR range, so it shows each frame " + std::to_string(nth) + " times."; break;
-        case CapFit::VrrCeiling: why = "Very close to " + hz + " Hz, where VRR can drop out. " + num(opts.empty() ? 0 : opts[0].fps) + " is safer."; break;
-        case CapFit::AboveRefresh: why = "More than your " + hz + " Hz display can show. Expect tearing or extra delay."; break;
-        case CapFit::EveryRefresh: why = rec ? "Recommended for your " + hz + " Hz display. One frame per refresh, a hair slower to avoid V-Sync delay." : "One frame per refresh."; break;
-        case CapFit::EveryNth: why = "One frame every " + std::to_string(nth) + " refreshes, so motion stays even."; break;
-        case CapFit::Uneven: why = "Does not divide evenly into " + hz + " Hz, so motion can judder without VRR."; break;
+        case CapFit::VrrBest: why = "Best for your " + hz + " Hz VRR display"; more = "Just under the display's limit, so motion stays smooth and input delay low."; break;
+        case CapFit::VrrInRange: why = "The display follows at " + num(target) + " Hz"; more = "Inside the VRR range: one refresh per frame."; break;
+        case CapFit::VrrRepeated: why = "Each frame is shown " + std::to_string(nth) + " times"; more = "Below your display's VRR range, so it repeats frames."; break;
+        case CapFit::VrrCeiling: why = num(opts.empty() ? 0 : opts[0].fps) + " is safer, VRR can drop out here"; more = "Very close to the display's " + hz + " Hz."; break;
+        case CapFit::AboveRefresh: why = "More than your " + hz + " Hz display can show"; more = "Expect tearing or extra delay."; break;
+        case CapFit::EveryRefresh: why = rec ? "Best for your " + hz + " Hz display" : "One frame per refresh"; more = "One frame per refresh, a hair slower to avoid V-Sync delay."; break;
+        case CapFit::EveryNth: why = "One frame every " + std::to_string(nth) + " refreshes"; more = "Divides evenly, so motion stays even."; break;
+        case CapFit::Uneven: why = "Can judder without VRR"; more = "Does not divide evenly into " + hz + " Hz."; break;
         case CapFit::Uncapped: why = "No limit. Cadence only measures."; break;
         case CapFit::Unknown: break;
     }
-    centred(cx, y, w - 16 * S(), col::dim, why);
-    y += 44 * S();
-
-    // Bottom up: button, options, graph in what is left.
-    const float by = H - 24 * S() - 46 * S();
-    const int rows = 1 + (dc.vrr ? 1 : 0) + 1;
-    const float rh = 54 * S(), card_y = by - 14 * S() - rh * rows;
-    if (card_y - 12 * S() - y > 76 * S()) draw_simple_graph(ImVec2(x, y), ImVec2(x + w, card_y - 12 * S()));
-
-    dl->AddRectFilled(ImVec2(x, card_y), ImVec2(x + w, card_y + rh * rows), col::surface, 12 * S());
-    float ry = card_y;
-    auto row = [&](const char* title, const std::string& sub, float right_w) {
-        if (ry > card_y) ui::hline(ImVec2(x + 16 * S(), ry), w - 32 * S());
-        const float mw = w - 32 * S() - right_w - 10 * S();
-        ui::text_fit(ImVec2(x + 16 * S(), ry + 8 * S()), mw, ui::body(), p || ry == card_y ? col::text : col::faint, title);
-        ui::text_fit(ImVec2(x + 16 * S(), ry + 29 * S()), mw, ui::small_(), col::dim, sub.c_str());
-        ry += rh;
-    };
-    {   // VRR: is it really on in this game?
-        const VrrStatus v = vrr_status();
-        ImGui::SetCursorPos(ImVec2(x, card_y));
-        if (ImGui::InvisibleButton("##vrr", ImVec2(w, rh))) ImGui::OpenPopup("display");
-        const float t = ui::approach(ImGui::GetItemID(), ImGui::IsItemHovered() || ImGui::IsPopupOpen("display") ? 1.0f : 0.0f);
-        dl->AddRectFilled(ImVec2(x, card_y), ImVec2(x + w, card_y + rh), ui::alpha(IM_COL32(255, 255, 255, 10), t), 12 * S());
-        ui::Tip(v.detail.c_str());
-        const float cy = card_y + rh * 0.5f;
-        const ImU32 c = vrr_color(v.level);
-        const float lw = ui::measure(ui::semibold(), v.label.c_str()).x, pw = lw + 34 * S(), px = x + w - 38 * S() - pw;
-        dl->AddRectFilled(ImVec2(px, cy - 14 * S()), ImVec2(px + pw, cy + 14 * S()), ui::alpha(c, 0.14f), 14 * S());
-        dl->AddCircleFilled(ImVec2(px + 14 * S(), cy), 3.5f * S(), c);
-        ui::text_at(ImVec2(px + 23 * S(), cy - ui::semibold()->FontSize * 0.5f - S()), ui::semibold(), v.level ? c : col::text, v.label.c_str());
-        dl->AddText(ui::icons(), 11 * S(), ImVec2(x + w - 26 * S(), cy - 4 * S()), col::dim, icon::down);
-        const auto* d = game_display();
-        row(d && !d->monitor.empty() ? u8(d->monitor).c_str() : "Display",
-            hz + " Hz" + (dc.range.valid() ? ", VRR " + num(dc.range.min_hz) + "\xE2\x80\x93" + num(dc.range.max_hz) : ""), pw + 26 * S());
-        ImGui::SetNextWindowPos(ImVec2(x + w, card_y - 6 * S()), 0, ImVec2(1, 1));
-        draw_display_popup();
+    if (!why.empty()) {
+        float tx = x + 2 * S();
+        if (rec) { dl->AddCircleFilled(ImVec2(tx + 3 * S(), y + ui::small_()->FontSize * 0.5f), 3 * S(), col::accent); tx += 13 * S(); }
+        const float ww = ui::text_fit(ImVec2(tx, y), x + lw - tx, ui::small_(), col::dim, why.c_str());
+        ImGui::SetCursorPos(ImVec2(x, y - 2 * S()));
+        ImGui::InvisibleButton("##why", ImVec2(tx - x + ww, ui::small_()->FontSize + 4 * S()));
+        if (!more.empty()) ui::Tip(more.c_str());
     }
-    auto toggle_row = [&](const char* id, const char* title, const char* sub, bool* v, const char* tip) {
-        ImGui::SetCursorPos(ImVec2(x + w - 56 * S(), ry + (rh - 22 * S()) * 0.5f));
-        bool none = false;
-        const bool hit = ui::Toggle(id, p ? v : &none, p != nullptr);
-        ui::Tip(tip);
-        row(title, sub, 44 * S());
-        return hit && p;
-    };
-    if (dc.vrr && toggle_row("steady", "Reduce VRR flicker", "Holds a rate the game can keep, so refresh stays even.", p ? &p->steady : nullptr,
-                             "OLED screens shift slightly in brightness when their refresh rate swings. When a game cannot hold the "
-                             "target, Cadence lowers the limit to a rate it can hold, and raises it again when there is room. "
-                             "Flicker in loading screens and menus can remain."))
-        changed();
-    if (toggle_row("auto", "Limit automatically", "Starts whenever this game runs.", p ? &p->auto_attach : nullptr, "Cadence must be running, for example in the system tray."))
-        save_profiles_now();
 
     // One button, always the next sensible step.
     ImGui::SetCursorPos(ImVec2(x, by));
-    const ImVec2 bs(w, 46 * S());
+    const ImVec2 bs(lw, bar_h);
     const bool running = p && running_pid(*p) != 0;
     if (job_) ui::Button("##go", nullptr, job_->launch ? "Starting" : "Connecting", Kind::Plain, bs, false);
     else if (!p) {
@@ -315,50 +257,128 @@ void App2::draw_simple() {
     } else if (p->auto_attach) {
         ui::Button("##go", nullptr, "Waiting for the game", Kind::Plain, bs, false);
     } else if (ui::Button("##go", nullptr, "Start when the game opens", Kind::Primary, bs)) apply();
+
+    // ---- right: graph, then three options
+    draw_simple_graph(ImVec2(rx, top), ImVec2(rx + rw, by - 12 * S()));
+    const VrrStatus v = vrr_status();
+    // Widths follow the labels; what is left over is shared.
+    const float g = 8 * S(), tog = 40 * S();
+    auto label_w = [](const char* t) { return ui::measure(ui::small_(), t).x; };
+    float vw = label_w(v.label.c_str()) + 46 * S(), cw = label_w("Less flicker") + tog + 34 * S();
+    const float spare = std::max(0.0f, rw - vw - (dc.vrr ? cw + g : 0) - g - (label_w("Auto") + tog + 34 * S()));
+    vw += spare / 3;
+    cw += spare / 3;
+    float cx = rx;
+    auto chip = [&](float w) { ui::glass(ImVec2(cx, by), ImVec2(cx + w, by + bar_h), bar_h * 0.5f, ui::Glass::Panel); };
+    {   // VRR: is it really on in this game?
+        chip(vw);
+        ImGui::SetCursorPos(ImVec2(cx, by));
+        if (ImGui::InvisibleButton("##vrr", ImVec2(vw, bar_h))) ImGui::OpenPopup("display");
+        const float t = ui::approach(ImGui::GetItemID(), ImGui::IsItemHovered() || ImGui::IsPopupOpen("display") ? 1.0f : 0.0f);
+        dl->AddRectFilled(ImVec2(cx, by), ImVec2(cx + vw, by + bar_h), ui::alpha(col::veil, 0.06f * t), bar_h * 0.5f);
+        ui::Tip(v.detail.c_str());
+        const float cy = by + bar_h * 0.5f;
+        const float vx = cx + (vw - label_w(v.label.c_str()) - 14 * S()) * 0.5f;
+        if (v.level == 2) dl->AddCircleFilled(ImVec2(vx + 4 * S(), cy), 7 * S(), ui::alpha(col::accent, 0.24f));
+        dl->AddCircleFilled(ImVec2(vx + 4 * S(), cy), 4 * S(), vrr_color(v.level));
+        ui::text_at(ImVec2(vx + 15 * S(), cy - ui::small_()->FontSize * 0.5f), ui::small_(), col::text, v.label.c_str());
+        ImGui::SetNextWindowPos(ImVec2(cx, by - 8 * S()), 0, ImVec2(0, 1));
+        draw_display_popup();
+        cx += vw + g;
+    }
+    auto toggle_chip = [&](const char* id, const char* title, bool* val, float w, const char* tip) {
+        chip(w);
+        ImGui::SetCursorPos(ImVec2(cx, by));
+        ImGui::BeginDisabled(!p);
+        ImGui::PushStyleVar(ImGuiStyleVar_DisabledAlpha, 1.0f);
+        ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
+        ImGui::SetNextItemAllowOverlap();
+        bool hit = ImGui::InvisibleButton((std::string("##area") + id).c_str(), ImVec2(w, bar_h));
+        ImGui::PopItemFlag();
+        ImGui::PopStyleVar();
+        ImGui::EndDisabled();
+        ui::Tip(tip);
+        if (hit && p) *val = !*val;
+        ui::text_fit(ImVec2(cx + 16 * S(), by + (bar_h - ui::small_()->FontSize) * 0.5f), w - tog - 28 * S(), ui::small_(), p ? col::text : col::faint, title);
+        ImGui::SetCursorPos(ImVec2(cx + w - tog - 12 * S(), by + (bar_h - 22 * S()) * 0.5f));
+        bool none = false;
+        hit |= ui::Toggle(id, p ? val : &none, p != nullptr);
+        cx += w + g;
+        return hit && p;
+    };
+    if (dc.vrr && toggle_chip("steady", "Less flicker", p ? &p->steady : nullptr, cw,
+                              "Reduces VRR flicker. OLED screens shift slightly in brightness when their refresh rate swings. When a game cannot "
+                              "hold the target, Cadence lowers the limit to a rate it can hold, and raises it again when there is room. "
+                              "Flicker in loading screens and menus can remain."))
+        changed();
+    if (toggle_chip("auto", "Auto", p ? &p->auto_attach : nullptr, rx + rw - cx, "Limits this game automatically whenever it runs. Cadence must be running, for example in the system tray."))
+        save_profiles_now();
 }
 
+// framepacer's idea of a graph: one box, an even grid, one line that should be flat.
 void App2::draw_simple_graph(ImVec2 a, ImVec2 b) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(a, b, col::surface, 12 * S());
+    const float r = 20 * S();
+    ui::glass(a, b, r, ui::Glass::Panel);
+    const bool here = live();
     // The history empties whenever settings are applied, while the last figures are still shown.
-    const bool on = live() && live_.valid && session_->recent().size() > 2;
+    const bool on = here && live_.valid && session_->recent().size() > 2;
+    const bool limited = on && session_->shared().status.effective_fps > 0;
+    const float left = a.x + 14 * S(), right = b.x - 14 * S(), top = a.y + 50 * S(), bot = b.y - 14 * S(), pw = right - left, ph = bot - top;
+
+    // Figures on one line above the box.
+    const float base = a.y + 34 * S();
+    float fx = left + 4 * S();
+    auto figure = [&](const std::string& val, const char* unit, ImU32 c) {
+        ui::text_at(ImVec2(fx, base - ui::num_l()->Ascent), ui::num_l(), c, val.c_str());
+        fx += ui::measure(ui::num_l(), val.c_str()).x + 5 * S();
+        ui::text_at(ImVec2(fx, base - ui::small_()->Ascent), ui::small_(), col::dim, unit);
+        fx += ui::measure(ui::small_(), unit).x + 20 * S();
+    };
+    const std::string none = "\xE2\x80\x93";
+    figure(on ? num(live_.fps, "%.0f") : none, "FPS", on ? col::text : col::faint);
+    figure(on ? num(live_.frametime, "%.2f") : none, "ms", on ? col::text : col::faint);
+    if (on) {
+        const auto& st = session_->shared().status;
+        const char* api = (st.api_flags & proto::kApiD3D12) ? "DirectX 12" : (st.api_flags & proto::kApiD3D11) ? "DirectX 11" : (st.api_flags & proto::kApiD3D10) ? "DirectX 10" : "";
+        const float aw = ui::measure(ui::small_(), api).x;
+        if (fx + aw < right) ui::text_at(ImVec2(right - 4 * S() - aw, base - ui::small_()->Ascent), ui::small_(), col::dim, api);
+    }
+    if (ph < 30 * S()) return;
+
+    const float gr = 10 * S();
+    dl->AddRectFilled(ImVec2(left, top), ImVec2(right, bot), ui::alpha(col::veil, ui::dark() ? 0.035f : 0.04f), gr);
+    const float px = std::max(1.0f, std::floor(S()));
+    for (int i = 1; i < 10; i++) { const float gx = std::floor(left + pw * i / 10); dl->AddRectFilled(ImVec2(gx, top), ImVec2(gx + px, bot), col::grid); }
+    for (int i = 1; i < 4; i++) { const float gy = std::floor(top + ph * i / 4); dl->AddRectFilled(ImVec2(left, gy), ImVec2(right, gy + px), col::grid); }
     if (!on) {
-        const float cy = (a.y + b.y) * 0.5f;
-        ui::hline(ImVec2(a.x + 16 * S(), cy + 16 * S()), b.x - a.x - 32 * S());
-        centred((a.x + b.x) * 0.5f, cy - 12 * S(), b.x - a.x - 32 * S(), col::dim, live() ? "Waiting for frames." : "Your frame times appear here while you play.");
+        const char* s = here ? "Waiting for frames" : !selected() ? "Your frame times appear here" : "Start the limit to see frame times";
+        const ImVec2 ts = ui::measure(ui::small_(), s);
+        ui::text_at(ImVec2((left + right - ts.x) * 0.5f, (top + bot - ts.y) * 0.5f), ui::small_(), col::dim, s);
         return;
     }
-    // Live figures on one baseline: what the game runs at now.
-    const float base = a.y + 36 * S();
-    auto figure = [&](float x, const std::string& v, const char* unit, bool right) {
-        const float vw = ui::measure(ui::num_l(), v.c_str()).x, uw = ui::measure(ui::small_(), unit).x;
-        if (right) x -= vw + 5 * S() + uw;
-        ui::text_at(ImVec2(x, base - ui::num_l()->Ascent), ui::num_l(), col::text, v.c_str());
-        ui::text_at(ImVec2(x + vw + 5 * S(), base - ui::small_()->Ascent), ui::small_(), col::dim, unit);
-    };
-    figure(a.x + 16 * S(), num(live_.fps, "%.0f"), "FPS now", false);
-    figure(b.x - 16 * S(), num(live_.frametime, "%.2f"), "ms", true);
-
-    const float top = base + 12 * S(), bot = b.y - 12 * S(), left = a.x + 16 * S(), pw = b.x - a.x - 32 * S();
-    if (bot - top < 16 * S()) return;
     const auto& rec = session_->recent();
     const double f = session_->qpc_freq(), span = 10.0, eff = session_->shared().status.effective_fps;
     const double mid = eff > 0 ? 1000.0 / eff : live_.frametime;
     const int64_t from = rec.back().present_start - static_cast<int64_t>(span * f);
-    size_t i = std::lower_bound(rec.begin(), rec.end(), from, [](const proto::FrameRecord& r, int64_t t) { return r.present_start < t; }) - rec.begin();
-    auto ys = [&](double ms) { return bot - static_cast<float>(std::clamp(ms / (mid * 2), 0.0, 1.0)) * (bot - top); };
+    size_t i = std::lower_bound(rec.begin(), rec.end(), from, [](const proto::FrameRecord& q, int64_t t) { return q.present_start < t; }) - rec.begin();
+    auto ys = [&](double ms) { return bot - static_cast<float>(std::clamp(ms / (mid * 2), 0.0, 1.0)) * ph; };
     // One point per pixel column, keeping each column's worst frame.
     std::vector<ImVec2> pts;
     int column = -1;
     for (i = std::max<size_t>(i, 1); i < rec.size(); i++) {
-        const float px = left + static_cast<float>((rec[i].present_start - from) / (span * f)) * pw;
-        const float py = ys((rec[i].present_start - rec[i - 1].present_start) * 1e3 / f);
-        if (static_cast<int>(px) != column) { pts.emplace_back(px, py); column = static_cast<int>(px); }
-        else pts.back().y = std::min(pts.back().y, py);
+        const float qx = left + static_cast<float>((rec[i].present_start - from) / (span * f)) * pw;
+        const float qy = ys((rec[i].present_start - rec[i - 1].present_start) * 1e3 / f);
+        if (static_cast<int>(qx) != column) { pts.emplace_back(qx, qy); column = static_cast<int>(qx); }
+        else pts.back().y = std::min(pts.back().y, qy);
     }
     if (pts.size() < 2) return;
-    ui::fill_under(dl, pts, bot, ys(mid), ui::alpha(col::frametime, 0.22f));
-    for (size_t k = 1; k < pts.size(); k++) dl->AddLine(pts[k - 1], pts[k], col::frametime, 1.75f * S());
+    // Green while limited, neutral while the game runs free.
+    const ImU32 c = limited ? col::frametime : col::dim;
+    dl->PushClipRect(ImVec2(left, top), ImVec2(right, bot), true);
+    ui::fill_under(dl, pts, bot, ys(mid), ui::alpha(c, ui::dark() ? 0.26f : 0.20f));
+    for (size_t k = 1; k < pts.size(); k++) dl->AddLine(pts[k - 1], pts[k], c, 2.0f * S());
+    dl->PopClipRect();
 }
 
 }  // namespace cadence::app2

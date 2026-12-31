@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 #include "app2.h"
+#include "glass.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "widgets.h"
@@ -81,6 +82,7 @@ void App2::draw() {
     ImGui::Begin("Cadence", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                                          ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar();
+    glass::ambient(ImGui::GetWindowDrawList(), vp->Size, col::bg, ui::dark(), S());
     draw_titlebar();
     if (page_ != Page::Main) draw_settings();
     else if (cfg_.advanced) draw_main();
@@ -101,11 +103,11 @@ void App2::draw_single_player_prompt() {
     ImGui::SetNextWindowPos(ImVec2(vp->Size.x * 0.5f, vp->Size.y * 0.46f), 0, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(w, 0));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, pad));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 14 * S());
-    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 14 * S());
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 24 * S());
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 24 * S());
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 10 * S()));
-    ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, IM_COL32(0, 0, 0, 150));
     if (ImGui::BeginPopupModal("single_player", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) {
+        ui::popup_glass();
         ImGui::PushFont(ui::semibold());
         ImGui::PushTextWrapPos(0);
         ImGui::TextUnformatted(("Playing " + display_name(*p) + " in single player?").c_str());
@@ -132,36 +134,31 @@ void App2::draw_single_player_prompt() {
             }
         }
     }
-    ImGui::PopStyleColor();
     ImGui::PopStyleVar(4);
 }
 
 // ================================================================ title strip
 void App2::draw_titlebar() {
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float W = ImGui::GetWindowWidth(), h = 44 * S(), bw = 46 * S(), ch = h;
+    const float W = ImGui::GetWindowWidth(), h = 44 * S(), bw = 44 * S();
     strip_h_ = static_cast<long>(h);
     strip_controls_.clear();
-    float x = 20 * S();
+    auto claim = [&] { strip_controls_.push_back(to_rect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax())); };
     if (page_ == Page::Settings) {
         ImGui::SetCursorPos(ImVec2(12 * S(), 4 * S()));
         if (ui::Button("##back", icon::back, nullptr, Kind::Ghost)) { page_ = Page::Main; if (dirty_) save_profiles_now(); }
-        strip_controls_.push_back(to_rect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()));
+        claim();
         ui::Tip("Back (Esc)");
-        x = 58 * S();
-        ui::text_at(ImVec2(x, (h - ui::semibold()->FontSize) * 0.5f), ui::semibold(), col::text, "Settings");
+        ui::text_at(ImVec2(56 * S(), (h - ui::semibold()->FontSize) * 0.5f), ui::semibold(), col::text, "Settings");
     } else {
-        // Mark: evenly spaced bars, the shape of a steady cadence.
-        for (int i = 0; i < 3; i++)
-            dl->AddRectFilled(ImVec2(x + i * 5 * S(), h * 0.5f - 6 * S()), ImVec2(x + (i * 5 + 2.5f) * S(), h * 0.5f + 6 * S()), col::accent, S());
-        ui::text_at(ImVec2(x + 22 * S(), (h - ui::semibold()->FontSize) * 0.5f), ui::semibold(), IM_COL32(196, 202, 208, 255),
-                    dev_ && cfg_.advanced ? "Cadence (dev)" : "Cadence");
+        ui::logo(ImVec2(31 * S(), h * 0.5f), 20 * S(), col::text);
+        ui::text_at(ImVec2(49 * S(), (h - ui::semibold()->FontSize) * 0.5f), ui::semibold(), col::text, "Cadence");
     }
-    // Window buttons, then the app's own two.
+    // Window buttons.
     const bool zoomed = IsZoomed(hwnd_);
     const char* glyphs[] = {icon::win_min, zoomed ? icon::win_restore : icon::win_max, icon::win_close};
     for (int i = 0; i < 3; i++) {
-        const ImVec2 a(W - bw * (3 - i), 0), b(a.x + bw, ch);
+        const ImVec2 a(W - bw * (3 - i), 0), b(a.x + bw, h);
         ImGui::SetCursorPos(a);
         ImGui::PushID(i);
         ImGui::PushItemFlag(ImGuiItemFlags_NoTabStop, true);
@@ -169,41 +166,50 @@ void App2::draw_titlebar() {
         ImGui::PopItemFlag();
         const float t = ui::approach(ImGui::GetItemID(), ImGui::IsItemHovered() ? 1.0f : 0.0f);
         ImGui::PopID();
-        dl->AddRectFilled(a, b, i == 2 ? ui::alpha(IM_COL32(196, 43, 28, 255), t) : ui::alpha(IM_COL32(255, 255, 255, 24), t));
+        dl->AddRectFilled(a, b, i == 2 ? ui::alpha(IM_COL32(214, 48, 38, 255), t) : ui::alpha(col::veil, 0.09f * t));
         ImFont* f = ui::icons();
         const float sz = 10.5f * S();
         const ImVec2 ts = f->CalcTextSizeA(sz, FLT_MAX, 0, glyphs[i]);
         dl->AddText(f, sz, ImVec2(std::floor((a.x + b.x - ts.x) * 0.5f), std::floor((b.y - ts.y) * 0.5f)),
-                    ui::mix(IM_COL32(170, 177, 184, 255), IM_COL32(255, 255, 255, 255), t), glyphs[i]);
+                    ui::mix(col::dim, i == 2 ? IM_COL32(255, 255, 255, 255) : col::text, t), glyphs[i]);
         // Posted, not sent: these start window-manager work that must not run inside a frame.
         if (pressed) PostMessageW(hwnd_, WM_SYSCOMMAND, i == 0 ? SC_MINIMIZE : i == 1 ? (zoomed ? SC_RESTORE : SC_MAXIMIZE) : SC_CLOSE, 0);
         if (i == 1) max_btn_ = to_rect(a, b); else strip_controls_.push_back(to_rect(a, b));
     }
-    float bx = W - bw * 3 - 8 * S() - 36 * S();
-    if (page_ == Page::Main) {
+    float bx = W - bw * 3 - 6 * S();
+    auto tool = [&](const char* id, const char* glyph, const char* tip) {
+        bx -= 36 * S();
         ImGui::SetCursorPos(ImVec2(bx, 4 * S()));
-        if (ui::Button("##settings", icon::gear, nullptr, Kind::Ghost)) page_ = Page::Settings;
-        strip_controls_.push_back(to_rect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()));
-        ui::Tip("Settings");
-        const char* views[] = {"Simple", "Advanced"};
-        int view = cfg_.advanced ? 1 : 0;
-        const float vw = 150 * S(), vx = bx - 10 * S() - vw;
-        ImGui::SetCursorPos(ImVec2(vx, 5 * S()));
-        const bool switched = ui::Segmented("view", &view, views, 2, vw);
-        strip_controls_.push_back(to_rect(ImVec2(vx, 5 * S()), ImVec2(vx + vw, 39 * S())));
-        bx = vx - 42 * S();
-        ImGui::SetCursorPos(ImVec2(bx, 4 * S()));
-        if (switched) set_view(view == 1);
-        else if (!cfg_.advanced) return;  // the pin lives in Settings, App and in the advanced view
-        if (ui::Button("##pin", cfg_.always_on_top ? icon::pinned : icon::pin, nullptr, Kind::Ghost)) set_always_on_top(!cfg_.always_on_top);
-        const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-        if (cfg_.always_on_top) dl->AddRectFilled(ImVec2((a.x + b.x) * 0.5f - 7 * S(), b.y - 4 * S()), ImVec2((a.x + b.x) * 0.5f + 7 * S(), b.y - 2 * S()), col::accent, S());
-        strip_controls_.push_back(to_rect(a, b));
-        ui::Tip(cfg_.always_on_top ? "Staying on top of other windows. Click to turn off." : "Keep on top of your game");
-    } else if (ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::IsAnyItemActive() && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
-        page_ = Page::Main;
-        if (dirty_) save_profiles_now();
+        const bool hit = ui::Button(id, glyph, nullptr, Kind::Ghost);
+        claim();
+        ui::Tip(tip);
+        return hit;
+    };
+    if (page_ == Page::Settings) {
+        if (tool("##theme", ui::dark() ? icon::sun : icon::moon, ui::dark() ? "Light mode" : "Dark mode")) { cfg_.theme = ui::dark() ? 1 : 2; save_app_settings(); }
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::IsAnyItemActive() && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
+            page_ = Page::Main;
+            if (dirty_) save_profiles_now();
+        }
+        return;
     }
+    if (tool("##settings", icon::gear, "Settings")) page_ = Page::Settings;
+    if (tool("##theme", ui::dark() ? icon::sun : icon::moon, ui::dark() ? "Light mode" : "Dark mode")) { cfg_.theme = ui::dark() ? 1 : 2; save_app_settings(); }
+    if (cfg_.advanced) {
+        if (tool("##pin", cfg_.always_on_top ? icon::pinned : icon::pin, cfg_.always_on_top ? "Staying on top of other windows. Click to turn off." : "Keep on top of your game"))
+            set_always_on_top(!cfg_.always_on_top);
+        const RECT r = strip_controls_.back();
+        const float mx = (r.left + r.right) * 0.5f;
+        if (cfg_.always_on_top) dl->AddCircleFilled(ImVec2(mx, r.bottom - 3.0f * S()), 2 * S(), col::accent);
+    }
+    // View switch, in the middle of the window.
+    const char* views[] = {"Simple", "Advanced"};
+    int view = cfg_.advanced ? 1 : 0;
+    const float vw = 178 * S(), vx = std::floor((W - vw) * 0.5f);
+    ImGui::SetCursorPos(ImVec2(vx, 5 * S()));
+    const bool switched = ui::Segmented("view", &view, views, 2, vw);
+    strip_controls_.push_back(to_rect(ImVec2(vx, 5 * S()), ImVec2(vx + vw, 39 * S())));
+    if (switched) set_view(view == 1);
 }
 
 // ================================================================ live view
@@ -225,9 +231,12 @@ void App2::draw_main() {
     const float room = toolbar_y - y - 8 * S();
     const float full = room > 310 * S() ? std::clamp(236 * S(), 0.0f, room - 150 * S()) : std::max(0.0f, room);
     const float stats_h = std::floor(full * open);
-    draw_graph(ImVec2(m, y), ImVec2(W - m, toolbar_y - 12 * S() - stats_h));
-    if (stats_h > 1) draw_stats(m, toolbar_y - stats_h - 4 * S(), w, stats_h);
-    ui::hline(ImVec2(0, toolbar_y - 4 * S()), W);
+    const ImVec2 ga(m, y), gb(W - m, toolbar_y - 8 * S() - stats_h);
+    if (gb.y - ga.y > 60 * S()) {
+        ui::glass(ga, gb, 20 * S(), ui::Glass::Panel);
+        draw_graph(ImVec2(ga.x + 18 * S(), ga.y + 14 * S()), ImVec2(gb.x - 10 * S(), gb.y - 8 * S()));
+    }
+    if (stats_h > 1) draw_stats(m + 4 * S(), toolbar_y - stats_h + 2 * S(), w - 8 * S(), stats_h - 6 * S());
     draw_toolbar(m, toolbar_y + 4 * S(), w);
 }
 
@@ -265,7 +274,7 @@ void App2::draw_target_button(float x, float y, float max_w, float align) {
     open_target_ = false;
     const float t = ui::approach(ImGui::GetItemID(), ImGui::IsItemHovered() || ImGui::IsPopupOpen("target") ? 1.0f : 0.0f);
     const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-    dl->AddRectFilled(a, b, ui::alpha(IM_COL32(255, 255, 255, 18), t), 8 * S());
+    dl->AddRectFilled(a, b, ui::alpha(col::veil, 0.08f * t), 18 * S());
     ui::text_fit(ImVec2(x, a.y + (b.y - a.y - ui::title()->FontSize) * 0.5f - S()), tw + S(), ui::title(), col::text, name.c_str());
     dl->AddText(ui::icons(), 11 * S(), ImVec2(b.x - 22 * S(), (a.y + b.y) * 0.5f - 4 * S()), col::dim, icon::down);
     if (open_picker) {
@@ -281,7 +290,7 @@ void App2::draw_target_button(float x, float y, float max_w, float align) {
 void App2::draw_header(float x, float y, float w) {
     Profile* p = selected();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float field_w = 142 * S(), apply_w = 112 * S(), h = 42 * S(), gap = 8 * S();
+    const float field_w = 176 * S(), apply_w = 112 * S(), h = 42 * S(), gap = 8 * S();
     const float left_w = w - field_w - apply_w - gap - 24 * S();
 
     draw_target_button(x, y - 4 * S(), left_w, 0);
@@ -302,7 +311,7 @@ void App2::draw_header(float x, float y, float w) {
     ImGui::SetCursorPos(ImVec2(vx - 6 * S(), sy - 4 * S()));
     if (ImGui::InvisibleButton("##vrr", ImVec2(vw + 10 * S(), ui::small_()->FontSize + 9 * S()))) ImGui::OpenPopup("display");
     const float vt = ui::approach(ImGui::GetItemID(), ImGui::IsItemHovered() || ImGui::IsPopupOpen("display") ? 1.0f : 0.0f);
-    dl->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), ui::alpha(IM_COL32(255, 255, 255, 18), vt), 7 * S());
+    dl->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), ui::alpha(col::veil, 0.08f * vt), 12 * S());
     const float vb = ImGui::GetItemRectMax().y;
     ui::Tip(v.detail.c_str());
     dl->AddCircleFilled(ImVec2(vx + 3 * S(), sy + ui::small_()->FontSize * 0.5f + S()), 3 * S(), vrr_color(v.level));
@@ -316,11 +325,11 @@ void App2::draw_header(float x, float y, float w) {
     const bool vrr = p && p->pacer.mode == Mode::VrrOptimized;
     const ImVec2 fa(fx, y), fb(fx + field_w, y + h);
     const bool fhov = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(fa, fb);
-    dl->AddRectFilled(fa, fb, ui::mix(col::surface, col::surface_hi, ui::approach(ImGui::GetID("fieldbg"), fhov && !vrr ? 1.0f : 0.0f)), 9 * S());
-    const float unit_w = ui::measure(ui::small_(), "FPS").x, drop_w = vrr ? 10 * S() : 30 * S();
+    dl->AddRectFilled(fa, fb, ui::mix(col::surface, col::surface_hi, ui::approach(ImGui::GetID("fieldbg"), fhov && !vrr ? 1.0f : 0.0f)), h * 0.5f);
+    const float unit_w = ui::measure(ui::small_(), "FPS").x, drop_w = vrr ? 16 * S() : 34 * S();
     bool enter = false;
     ImGui::PushFont(ui::num_l());
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(14 * S(), (h - ui::num_l()->FontSize) * 0.5f + 2 * S()));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(18 * S(), (h - ui::num_l()->FontSize) * 0.5f + S()));
     for (int c : {ImGuiCol_FrameBg, ImGuiCol_FrameBgHovered, ImGuiCol_FrameBgActive}) ImGui::PushStyleColor(c, 0u);
     ImGui::SetNextItemWidth(field_w - unit_w - drop_w - 4 * S());
     if (vrr) {
@@ -365,6 +374,7 @@ void App2::draw_header(float x, float y, float w) {
 void App2::draw_presets_popup() {
     begin_menu_style();
     if (ImGui::BeginPopup("presets")) {
+        ui::popup_glass();
         const float bw = 62 * S(), bh = 36 * S(), g = 4 * S();
         const ImVec2 o = ImGui::GetCursorScreenPos();
         for (int i = 0; i < 6; i++) {
@@ -388,6 +398,7 @@ void App2::draw_presets_popup() {
 void App2::draw_target_popup() {
     begin_menu_style();
     if (ImGui::BeginPopup("target")) {
+        ui::popup_glass();
         // Live: the list refreshes every 2 s while open (a game started meanwhile shows up).
         if (GetTickCount64() - picker_at_ > 2000) refresh_picker();
         const float w = std::min(460 * S(), ImGui::GetMainViewport()->Size.x - 48 * S());
@@ -551,7 +562,7 @@ void App2::draw_readouts(float x, float y, float w) {
     };
     const float seg_w = 176 * S();
     const bool wide = w > kWideView * S();
-    const float x0 = x + 150 * S(), cw = std::min(124 * S(), (w - 150 * S() - (wide ? seg_w + 12 * S() : 0)) / 3);
+    const float x0 = x + 190 * S(), cw = std::min(132 * S(), (w - 190 * S() - (wide ? seg_w + 12 * S() : 0)) / 3);
     for (int i = 0; i < 3; i++) {
         Series& s = ss[i];
         const float px = x0 + cw * i;
@@ -560,7 +571,7 @@ void App2::draw_readouts(float x, float y, float w) {
         const float t = ui::approach(ImGui::GetItemID(), ImGui::IsItemHovered() ? 1.0f : 0.0f);
         const float vis = ui::approach(ImGui::GetItemID() + 1, *s.show ? 1.0f : 0.0f);
         const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-        dl->AddRectFilled(a, b, ui::alpha(IM_COL32(255, 255, 255, 14), t), 8 * S());
+        dl->AddRectFilled(a, b, ui::alpha(col::veil, 0.06f * t), 14 * S());
         ui::Tip(s.tip);
         // Line key: solid when shown, a faint stub when hidden.
         const float ky = y + 22 * S();
@@ -612,9 +623,6 @@ void App2::draw_graph(ImVec2 p0, ImVec2 p1) {
 
     const bool has = live() && session_->recent().size() > 2;
     if (!has) {
-        for (int i = 0; i <= 4; i++) ui::hline(ImVec2(p0.x, top + (bot - top) * i / 4.0f), p1.x - p0.x, col::grid);
-        // Clear the middle rules behind the message.
-        dl->AddRectFilled(ImVec2(p0.x, top + 2), ImVec2(p1.x, bot - 1), ui::alpha(col::bg, 0.72f));
         draw_empty_state(ImVec2(p0.x, top), ImVec2(p1.x, bot));
         return;
     }
@@ -664,7 +672,7 @@ void App2::draw_graph(ImVec2 p0, ImVec2 p1) {
             ui::text_at(ImVec2(right + 10 * S(), gy - lh * 0.5f), ui::small_(), col::dim, fmt("%g", v).c_str());
     }
     if (eff > 0) {
-        ui::hline(ImVec2(left, ty), pw, IM_COL32(255, 255, 255, 64));
+        ui::hline(ImVec2(left, ty), pw, ui::alpha(col::veil, 0.26f));
         ui::text_at(ImVec2(right + 10 * S(), ty - lh * 0.5f), ui::small_(), col::text, fmt(target < 100 ? "%.2f" : "%.0f", target).c_str());
     }
     for (int i = 0; i <= 2; i++) {
@@ -718,20 +726,23 @@ void App2::draw_graph(ImVec2 p0, ImVec2 p1) {
     if (k > 0 && std::fabs(xs(k - 1) - mx) < std::fabs(xs(k) - mx)) k--;
     const float hx = xs(k);
     if (std::fabs(hx - mx) > 40 * S()) return;  // before the first recorded frame
-    dl->AddRectFilled(ImVec2(std::floor(hx), top), ImVec2(std::floor(hx) + std::max(1.0f, std::floor(S())), bot), IM_COL32(255, 255, 255, 70));
+    dl->AddRectFilled(ImVec2(std::floor(hx), top), ImVec2(std::floor(hx) + std::max(1.0f, std::floor(S())), bot), ui::alpha(col::veil, 0.30f));
     struct R { const char* label; float v; ImU32 c; const char* f; };
     const R rows[] = {{"Frametime", ft[k], col::frametime, "%.3f ms"}, {"Latency", lat[k], col::latency, "%.2f ms"}, {"Display", disp[k], col::display, "%.3f ms"}};
     const bool shown[] = {cfg_.show_frametime, cfg_.show_latency, cfg_.show_display};
     for (int i = 0; i < 3; i++) if (shown[i] && !std::isnan(rows[i].v)) {
-        dl->AddCircleFilled(ImVec2(hx, ys(rows[i].v)), 5.5f * S(), col::bg);
+        dl->AddCircleFilled(ImVec2(hx, ys(rows[i].v)), 5.5f * S(), col::bg | IM_COL32_A_MASK);
         dl->AddCircleFilled(ImVec2(hx, ys(rows[i].v)), 3.5f * S(), rows[i].c);
     }
     const float tw = 176 * S(), rh = 22 * S(), th = 3 * rh + 40 * S();
     ImVec2 a(hx + 14 * S(), top + 8 * S());
     if (a.x + tw > right) a.x = hx - 14 * S() - tw;
     if (th > bot - top) a.y = top - (th - (bot - top)) * 0.5f;
-    dl->AddRectFilled(a, ImVec2(a.x + tw, a.y + th), col::popup, 10 * S());
-    dl->AddRect(a, ImVec2(a.x + tw, a.y + th), IM_COL32(255, 255, 255, 26), 10 * S());
+    glass::Style gs;
+    gs.tint = ui::dark() ? IM_COL32(34, 37, 43, 190) : IM_COL32(250, 251, 253, 200);
+    gs.rim = ui::dark() ? 0.42f : 0.9f;
+    gs.recapture = true;
+    glass::panel(dl, a, ImVec2(a.x + tw, a.y + th), 14 * S(), gs, S());
     const std::string when = fmt("%.0f FPS", ft[k] > 0 ? 1000.0 / ft[k] : 0) + fmt(", %.2f s ago", (end - rec[i0 + k].present_start) / f);
     ui::text_at(ImVec2(a.x + 12 * S(), a.y + 9 * S()), ui::small_(), col::dim, when.c_str());
     for (int i = 0; i < 3; i++) {
@@ -768,6 +779,7 @@ void App2::draw_toolbar(float x, float y, float w) {
             begin_menu_style();
             ImGui::SetNextWindowPos(ImVec2(at.x, at.y - 8 * S()), 0, ImVec2(0, 1));
             if (ImGui::BeginPopup(pop)) {
+                ui::popup_glass();
                 if (ui::Options(pop, v, items, n, menu_w)) { ch = true; ImGui::CloseCurrentPopup(); }
                 ImGui::EndPopup();
             }
@@ -797,6 +809,7 @@ void App2::draw_toolbar(float x, float y, float w) {
     begin_menu_style();
     ImGui::SetNextWindowPos(ImVec2(mr.x, mt.y - 8 * S()), 0, ImVec2(1, 1));
     if (ImGui::BeginPopup("more")) {
+        ui::popup_glass();
         auto item = [&](const char* label, const char* right, bool enabled) {
             ImGui::BeginDisabled(!enabled);
             const bool r = ui::ListRow(label, label, nullptr, enabled ? right : nullptr, false, false, 236 * S(), 0, false);
@@ -955,34 +968,31 @@ void App2::draw_toasts() {
     const double t = now_s();
     std::erase_if(notes_, [&](auto& n) { return n.until < t; });
     const ImGuiViewport* vp = ImGui::GetMainViewport();
-    float y = vp->Size.y - (cfg_.advanced || page_ != Page::Main ? 66 : 82) * S();
+    float y = 50 * S();
     int dismiss = -1;
     for (int i = static_cast<int>(notes_.size()) - 1; i >= 0; i--) {
         const Note& n = notes_[i];
-        const float maxw = std::min(440 * S(), vp->Size.x - 48 * S()), pad = 14 * S(), ix = 26 * S();
+        const float maxw = std::min(460 * S(), vp->Size.x - 48 * S()), pad = 16 * S(), ix = 26 * S();
         const ImVec2 ts = ui::small_()->CalcTextSizeA(ui::small_()->FontSize, FLT_MAX, maxw - pad * 2 - ix, n.text.c_str());
-        const ImVec2 size(std::ceil(ts.x) + pad * 2 + ix + 4 * S(), ts.y + 26 * S());
+        const ImVec2 size(std::ceil(ts.x) + pad * 2 + ix + 4 * S(), ts.y + 24 * S());
         const ImGuiID id = ImGui::GetID("toast") + n.id;
-        // Slides in from 0 (approach() starts at its first target, so seed it on the first frame).
+        // Slides in from the top (approach() starts at its first target, so seed it on the first frame).
         const float in = ui::approach(id, t - n.born < 0.02 ? 0.0f : n.until - t < 0.25 ? 0.0f : 1.0f, 14.0f);
-        const ImVec2 p(std::floor((vp->Size.x - size.x) * 0.5f), std::floor(y - size.y + (1 - in) * 10 * S()));
-        ImGui::SetNextWindowPos(p);
+        ImGui::SetNextWindowPos(ImVec2(std::floor((vp->Size.x - size.x) * 0.5f), std::floor(y - (1 - in) * 14 * S())));
         ImGui::SetNextWindowSize(size);
         ImGui::PushStyleVar(ImGuiStyleVar_Alpha, std::max(in, 0.01f));
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10 * S());
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, 11 * S()));
-        ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(32, 36, 40, 255));
+        ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, std::min(20 * S(), size.y * 0.5f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, 12 * S()));
         ImGui::Begin(("##toast" + std::to_string(n.id)).c_str(), nullptr,
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
+        ui::popup_glass();
         ImGui::BeginChild("t", ImVec2(size.x - pad * 2, 0), 0, ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoScrollbar);
         ui::Note(n.severity, n.text.c_str());
         ImGui::EndChild();
         if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) && ImGui::IsMouseClicked(0)) dismiss = i;
         ImGui::End();
-        ImGui::PopStyleColor();
-        ImGui::PopStyleVar(4);
-        y -= (size.y + 8 * S()) * in;
+        ImGui::PopStyleVar(3);
+        y += (size.y + 8 * S()) * in;
     }
     if (dismiss >= 0) notes_.erase(notes_.begin() + dismiss);
 }

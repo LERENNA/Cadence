@@ -17,7 +17,8 @@ Modes ([details](docs/MODES.md)):
 
 ## The app
 
-`cadence.exe` has two views. Switch at the top of the window at any time.
+`cadence.exe` has two views. Switch at the top of the window at any time. Light and dark mode: the
+sun/moon button, or follow Windows (Settings, App). The glass needs Windows 11 22H2 with transparency effects on.
 
 | | |
 |---|---|
@@ -41,7 +42,7 @@ The VRR light asks the NVIDIA driver once a second whether a game's frames drive
 while the game was in front (switching to another window can end VRR). On AMD and Intel GPUs only the display's VRR
 range is known, and Cadence says so.
 
-### Reduce VRR flicker
+### Less flicker (Reduce VRR flicker in the settings)
 
 OLED panels shift slightly in brightness when their refresh rate changes, which shows as flicker when the frame rate
 swings. With this switch on, Cadence lowers the cap to a rate the game can hold, keeps away from the rate where the
@@ -63,7 +64,7 @@ Requirements: Windows 10 1803+ or Windows 11, x64. 32-bit games are supported th
 1. Start the game, then pick it at the top of the window. The list shows every running program; *Browse for a game*
    adds one that is not running.
 2. Choose a suggested frame rate or type your own, and press **Start**. Changes apply live.
-3. **Limit automatically** makes Cadence limit the game whenever it runs (3 s after it starts, so it can initialise).
+3. **Auto** makes Cadence limit the game whenever it runs (3 s after it starts, so it can initialise).
 4. **Stop** makes Cadence a pass-through. **Record** (Advanced) saves per-frame data plus a summary.
 
 Profiles live in `%APPDATA%\Cadence\profiles.ini`. **Import / Export** exchanges them as `.ini`

@@ -1,5 +1,7 @@
 #include "widgets.h"
 #include <windows.h>
+#include "glass.h"
+#include "resource.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdarg>
@@ -94,6 +96,72 @@ void fill_under(ImDrawList* dl, const std::vector<ImVec2>& pts, float bottom, fl
 }
 
 // ================================================================ theme
+namespace col {
+ImU32 bg, veil, surface, surface_hi, line, grid, text, dim, faint, accent, accent_hi, accent_ink, knob, frametime, latency, display, warn, error;
+}
+
+static bool g_dark = true;
+bool dark() { return g_dark; }
+
+void set_theme(bool is_dark, bool translucent) {
+    g_dark = is_dark;
+    using namespace col;
+    knob = IM_COL32(255, 255, 255, 255);
+    if (is_dark) {
+        bg = IM_COL32(16, 18, 22, translucent ? 158 : 255);
+        veil = IM_COL32(255, 255, 255, 255);
+        surface = IM_COL32(255, 255, 255, 20);
+        surface_hi = IM_COL32(255, 255, 255, 36);
+        line = IM_COL32(255, 255, 255, 24);
+        grid = IM_COL32(255, 255, 255, 17);
+        text = IM_COL32(245, 245, 247, 255);
+        dim = IM_COL32(172, 175, 183, 255);
+        faint = IM_COL32(128, 131, 139, 255);
+        accent = IM_COL32(52, 214, 160, 255);
+        accent_hi = IM_COL32(94, 232, 184, 255);
+        accent_ink = IM_COL32(3, 32, 23, 255);
+        frametime = IM_COL32(31, 184, 138, 255);
+        latency = IM_COL32(106, 140, 245, 255);
+        display = IM_COL32(222, 133, 40, 255);
+        warn = IM_COL32(255, 204, 82, 255);
+        error = IM_COL32(255, 116, 108, 255);
+    } else {
+        bg = IM_COL32(240, 243, 248, translucent ? 206 : 255);
+        veil = IM_COL32(12, 18, 30, 255);
+        surface = IM_COL32(12, 18, 30, 15);
+        surface_hi = IM_COL32(12, 18, 30, 28);
+        line = IM_COL32(12, 18, 30, 26);
+        grid = IM_COL32(12, 18, 30, 18);
+        text = IM_COL32(26, 27, 31, 255);
+        dim = IM_COL32(82, 85, 94, 255);
+        faint = IM_COL32(134, 138, 148, 255);
+        accent = IM_COL32(8, 128, 96, 255);
+        accent_hi = IM_COL32(6, 146, 109, 255);
+        accent_ink = IM_COL32(255, 255, 255, 255);
+        frametime = IM_COL32(10, 143, 108, 255);
+        latency = IM_COL32(66, 99, 214, 255);
+        display = IM_COL32(194, 98, 10, 255);
+        warn = IM_COL32(150, 92, 0, 255);
+        error = IM_COL32(196, 38, 34, 255);
+    }
+    ImGuiStyle& s = ImGui::GetStyle();
+    ImVec4* c = s.Colors;
+    const ImVec4 none(0, 0, 0, 0);
+    c[ImGuiCol_WindowBg] = c[ImGuiCol_ChildBg] = c[ImGuiCol_PopupBg] = c[ImGuiCol_ScrollbarBg] = none;  // surfaces are drawn as glass
+    c[ImGuiCol_Border] = none;
+    c[ImGuiCol_Text] = v4(text);
+    c[ImGuiCol_TextDisabled] = v4(dim);
+    c[ImGuiCol_FrameBg] = v4(surface);
+    c[ImGuiCol_FrameBgHovered] = c[ImGuiCol_FrameBgActive] = v4(surface_hi);
+    c[ImGuiCol_ScrollbarGrab] = v4(alpha(veil, 0.16f));
+    c[ImGuiCol_ScrollbarGrabHovered] = v4(alpha(veil, 0.28f));
+    c[ImGuiCol_ScrollbarGrabActive] = v4(alpha(veil, 0.38f));
+    c[ImGuiCol_TextSelectedBg] = v4(alpha(accent, 0.32f));
+    c[ImGuiCol_NavCursor] = v4(accent);
+    c[ImGuiCol_Separator] = v4(line);
+    c[ImGuiCol_ModalWindowDimBg] = is_dark ? ImVec4(0, 0, 0, 0.45f) : ImVec4(0.75f, 0.78f, 0.84f, 0.45f);
+}
+
 void apply_theme(float scale) {
     g_scale = scale;
     BOOL anim = TRUE;
@@ -102,78 +170,127 @@ void apply_theme(float scale) {
 
     ImFontAtlas* fa = ImGui::GetIO().Fonts;
     fa->Clear();
-    std::string windir = "C:\\Windows";
-    if (const char* w = std::getenv("WINDIR")) windir = w;
-    auto path_of = [&](const char* f) { return windir + "\\Fonts\\" + f; };
-    auto exists = [](const std::string& p) { FILE* f = std::fopen(p.c_str(), "rb"); if (f) std::fclose(f); return f != nullptr; };
-    static const ImWchar text_ranges[] = {0x0020, 0x00FF, 0x2010, 0x2027, 0x2190, 0x2193, 0x2212, 0x2212, 0};
+    static const ImWchar text_ranges[] = {0x0020, 0x017F, 0x2010, 0x2027, 0x20AC, 0x20AC, 0x2122, 0x2122, 0x2190, 0x2193, 0x2212, 0x2212, 0};
     static const ImWchar num_ranges[] = {0x0020, 0x007E, 0x00B5, 0x00B5, 0x2013, 0x2013, 0x2212, 0x2212, 0};
     static const ImWchar icon_ranges[] = {0xE700, 0xF8FF, 0};
-    auto add = [&](const char* file, const char* fallback, float size, const ImWchar* ranges) -> ImFont* {
-        for (const char* f : {file, fallback}) {
-            const std::string p = path_of(f);
-            if (exists(p)) return fa->AddFontFromFileTTF(p.c_str(), snap(size * scale), nullptr, ranges);
-        }
+    // Inter (SIL OFL), embedded: the closest free relative of Apple's system font. Its digits are
+    // mapped to tabular forms (assets/make_fonts.py), so live numbers do not jitter.
+    auto add = [&](int res, float size, const ImWchar* ranges) -> ImFont* {
         ImFontConfig c;
+        c.FontDataOwnedByAtlas = false;
+        c.OversampleH = 3;
+        c.OversampleV = 2;
+        HRSRC r = FindResourceW(nullptr, MAKEINTRESOURCEW(res), MAKEINTRESOURCEW(10) /*RT_RCDATA*/);
+        HGLOBAL g = r ? LoadResource(nullptr, r) : nullptr;
+        if (void* data = g ? LockResource(g) : nullptr) return fa->AddFontFromMemoryTTF(data, static_cast<int>(SizeofResource(nullptr, r)), snap(size * scale), &c, ranges);
         c.SizePixels = snap(size * scale);
         return fa->AddFontDefault(&c);
     };
-    g_body = add("segoeui.ttf", "arial.ttf", 15.5f, text_ranges);  // first font = ImGui default
-    g_small = add("segoeui.ttf", "arial.ttf", 13.5f, text_ranges);
-    g_semibold = add("seguisb.ttf", "segoeuib.ttf", 15.5f, text_ranges);
-    g_title = add("seguisb.ttf", "segoeuib.ttf", 25.0f, text_ranges);
-    // Readouts use Bahnschrift (DIN, ships with Windows 10+): even digit widths, instrument look.
-    g_num_xl = add("bahnschrift.ttf", "segoeui.ttf", 54.0f, num_ranges);
-    g_num_l = add("bahnschrift.ttf", "segoeui.ttf", 27.0f, num_ranges);
-    g_num_m = add("bahnschrift.ttf", "segoeui.ttf", 17.0f, num_ranges);
+    g_body = add(IDR_FONT_REGULAR, 16.0f, text_ranges);  // first font = ImGui default
+    g_small = add(IDR_FONT_REGULAR, 14.5f, text_ranges);
+    g_semibold = add(IDR_FONT_SEMIBOLD, 16.0f, text_ranges);
+    g_title = add(IDR_FONT_DISPLAY, 26.0f, text_ranges);
+    g_num_xl = add(IDR_FONT_DISPLAY, 70.0f, num_ranges);
+    g_num_l = add(IDR_FONT_DISPLAY, 30.0f, num_ranges);
+    g_num_m = add(IDR_FONT_MEDIUM, 18.0f, num_ranges);
     // Icon font: icons merged into a text font so a valid fallback glyph exists.
-    g_icons = add("segoeui.ttf", "arial.ttf", 16.0f, num_ranges);
-    std::string ico = path_of("SegoeIcons.ttf");
-    if (!exists(ico)) ico = path_of("segmdl2.ttf");
-    if (exists(ico)) {
+    g_icons = add(IDR_FONT_REGULAR, 16.0f, num_ranges);
+    wchar_t windir[MAX_PATH] = L"C:\\Windows";
+    GetWindowsDirectoryW(windir, MAX_PATH);
+    for (const wchar_t* name : {L"\\Fonts\\SegoeIcons.ttf", L"\\Fonts\\segmdl2.ttf"}) {
+        const std::wstring w = std::wstring(windir) + name;
+        if (GetFileAttributesW(w.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
+        char path[MAX_PATH * 3];
+        WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, path, sizeof path, nullptr, nullptr);
         ImFontConfig c;
         c.MergeMode = true;
-        fa->AddFontFromFileTTF(ico.c_str(), snap(16.0f * scale), &c, icon_ranges);
+        fa->AddFontFromFileTTF(path, snap(16.0f * scale), &c, icon_ranges);
+        break;
     }
 
     ImGuiStyle& s = ImGui::GetStyle();
     s = ImGuiStyle();
-    ImGui::StyleColorsDark(&s);
-    s.WindowRounding = 0;
-    s.ChildRounding = 0;
-    s.FrameRounding = 8;
-    s.PopupRounding = 12;
+    s.WindowRounding = s.ChildRounding = 0;
+    s.FrameRounding = 18;
+    s.PopupRounding = 18;
     s.GrabRounding = 8;
     s.ScrollbarRounding = 8;
-    s.WindowBorderSize = 0;
-    s.ChildBorderSize = 0;
-    s.FrameBorderSize = 0;
-    s.PopupBorderSize = 1;
+    s.WindowBorderSize = s.ChildBorderSize = s.FrameBorderSize = s.PopupBorderSize = 0;
     s.WindowPadding = ImVec2(8, 8);
     s.FramePadding = ImVec2(12, 8);
     s.ItemSpacing = ImVec2(8, 8);
     s.ScrollbarSize = 8;
     s.GrabMinSize = 24;
     s.DisabledAlpha = 0.45f;
-    ImVec4* c = s.Colors;
-    const ImVec4 none(0, 0, 0, 0);
-    c[ImGuiCol_WindowBg] = v4(col::bg);
-    c[ImGuiCol_ChildBg] = none;
-    c[ImGuiCol_PopupBg] = v4(col::popup);
-    c[ImGuiCol_Border] = v4(IM_COL32(255, 255, 255, 24));
-    c[ImGuiCol_Text] = v4(col::text);
-    c[ImGuiCol_TextDisabled] = v4(col::dim);
-    c[ImGuiCol_FrameBg] = v4(col::surface);
-    c[ImGuiCol_FrameBgHovered] = v4(col::surface_hi);
-    c[ImGuiCol_FrameBgActive] = v4(col::surface_hi);
-    c[ImGuiCol_ScrollbarBg] = none;
-    c[ImGuiCol_ScrollbarGrab] = ImVec4(1, 1, 1, 0.12f);
-    c[ImGuiCol_ScrollbarGrabHovered] = ImVec4(1, 1, 1, 0.22f);
-    c[ImGuiCol_ScrollbarGrabActive] = ImVec4(1, 1, 1, 0.30f);
-    c[ImGuiCol_TextSelectedBg] = v4(alpha(col::accent, 0.30f));
-    c[ImGuiCol_NavCursor] = v4(col::accent);
-    c[ImGuiCol_Separator] = v4(col::line);
     s.ScaleAllSizes(scale);
+}
+
+// ================================================================ glass
+static ImU32 white(float a) { return IM_COL32(255, 255, 255, static_cast<int>(a * 255)); }
+
+void glass(ImVec2 a, ImVec2 b, float radius, Glass kind, float opacity) {
+    glass::Style s;
+    switch (kind) {
+        case Glass::Panel:
+            s.tint = g_dark ? white(0.055f) : white(0.42f);
+            s.rim = g_dark ? 0.30f : 0.85f;
+            s.shadow = g_dark ? 0.22f : 0.055f;
+            s.shadow_size = 18;
+            break;
+        case Glass::Pill:
+            s.tint = g_dark ? white(0.15f) : white(0.86f);
+            s.rim = g_dark ? 0.42f : 0.9f;
+            s.shadow = g_dark ? 0.26f : 0.13f;
+            s.shadow_size = 7;
+            s.bezel = 8;
+            break;
+        case Glass::Lens:
+            s.tint = white(g_dark ? 0.02f : 0.04f);
+            s.rim = g_dark ? 0.75f : 0.9f;
+            s.shadow = 0;
+            s.shadow_size = 1;
+            s.refraction = 7;
+            s.bezel = 7;
+            s.blur = 0;
+            s.recapture = true;
+            break;
+        case Glass::Accent:
+            s.tint = alpha(col::accent, g_dark ? 0.94f : 0.95f);
+            s.rim = 0.55f;
+            s.shadow = 0.20f;
+            s.shadow_size = 12;
+            break;
+    }
+    glass::panel(ImGui::GetWindowDrawList(), a, b, radius, s, S(), opacity * ImGui::GetStyle().Alpha);
+}
+
+void popup_glass() {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 p = ImGui::GetWindowPos(), z = ImGui::GetWindowSize();
+    glass::Style s;
+    s.tint = g_dark ? IM_COL32(34, 37, 43, 196) : IM_COL32(250, 251, 253, 190);
+    s.refraction = 26;
+    s.bezel = 22;
+    s.rim = g_dark ? 0.42f : 0.9f;
+    s.shadow = g_dark ? 0.42f : 0.22f;
+    s.shadow_size = 26;
+    s.recapture = true;
+    dl->PushClipRectFullScreen();
+    glass::panel(dl, p, ImVec2(p.x + z.x, p.y + z.y), ImGui::GetStyle().PopupRounding, s, S(), ImGui::GetStyle().Alpha);
+    dl->PopClipRect();
+}
+
+void logo(ImVec2 c, float size, ImU32 color) {
+    // Same shape as assets/make_icon.py: a disc cut by one leaning line, its halves slipped by one step.
+    constexpr float lean = 0.42f, gap = 0.085f, slip = 0.13f, r = 0.70f;
+    const float k = size / (2 * (r + slip)), len = std::sqrt(1 + lean * lean), n = std::atan2(lean, 1.0f);
+    const float h = std::acos((lean * slip - gap) / len / r);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    for (int half = 0; half < 2; half++) {
+        const float turn = half * IM_PI;
+        dl->PathArcTo(ImVec2(c.x, c.y + (half ? slip : -slip) * k), r * k, n + h + turn, n + 2 * IM_PI - h + turn, 40);
+        dl->PathFillConvex(color);
+    }
 }
 
 // ================================================================ drawing helpers
@@ -219,15 +336,17 @@ bool Button(const char* id, const char* glyph, const char* label, Kind kind, ImV
     const float t = hover_t(ImGui::IsItemHovered());
     ImU32 bg = 0, ink = col::text;
     switch (kind) {
-        case Kind::Primary: bg = mix(col::accent, IM_COL32(112, 238, 190, 255), t); ink = col::accent_ink; break;
+        case Kind::Primary: bg = alpha(white(1), g_dark ? 0.16f * t : 0.12f * t); ink = col::accent_ink; break;
         case Kind::Plain: bg = mix(col::surface, col::surface_hi, t); break;
-        case Kind::Ghost: bg = alpha(IM_COL32(255, 255, 255, 20), t); ink = mix(IM_COL32(196, 202, 208, 255), col::text, t); break;
-        case Kind::Danger: bg = mix(IM_COL32(255, 107, 107, 34), IM_COL32(255, 107, 107, 56), t); ink = col::error; break;
+        case Kind::Ghost: bg = alpha(col::veil, 0.08f * t); ink = mix(alpha(col::text, 0.85f), col::text, t); break;
+        case Kind::Danger: bg = alpha(col::error, 0.14f + 0.09f * t); ink = col::error; break;
     }
     if (!enabled) { bg = kind == Kind::Ghost ? 0 : col::surface; ink = col::faint; }
     if (held && enabled) bg = alpha(bg, 0.75f);
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    if (bg & IM_COL32_A_MASK) dl->AddRectFilled(p, ImVec2(p.x + size.x, p.y + size.y), bg, 8 * S());
+    const float round = std::min(size.x, size.y) * 0.5f;
+    if (kind == Kind::Primary && enabled) glass(p, ImVec2(p.x + size.x, p.y + size.y), round, Glass::Accent);
+    if (bg & IM_COL32_A_MASK) dl->AddRectFilled(p, ImVec2(p.x + size.x, p.y + size.y), bg, round);
     const float cy = p.y + size.y * 0.5f;
     if (!label) draw_icon(ImVec2(p.x + size.x * 0.5f, cy), glyph, ink);
     else {
@@ -248,7 +367,7 @@ bool MenuButton(const char* id, const char* label, bool open) {
     const bool pressed = ImGui::InvisibleButton(id, size);
     const float t = hover_t(ImGui::IsItemHovered() || open);
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(p, ImVec2(p.x + size.x, p.y + size.y), alpha(IM_COL32(255, 255, 255, 20), t), 8 * S());
+    dl->AddRectFilled(p, ImVec2(p.x + size.x, p.y + size.y), alpha(col::veil, 0.08f * t), size.y * 0.5f);
     text_at(ImVec2(p.x + 12 * S(), p.y + (size.y - ts.y) * 0.5f - 0.5f * S()), g_semibold, col::text, label);
     draw_icon(ImVec2(p.x + size.x - 18 * S(), p.y + size.y * 0.5f + 1 * S()), icon::down, col::dim, 0.62f);
     return pressed;
@@ -263,13 +382,15 @@ bool Toggle(const char* id, bool* v, bool enabled) {
     const bool hov = ImGui::IsItemHovered();
     if (pressed && enabled) *v = !*v;
     const float t = approach(ImGui::GetItemID() ^ 0x70661eu, *v ? 1.0f : 0.0f);
-    ImU32 track = mix(hov ? IM_COL32(74, 80, 86, 255) : IM_COL32(58, 63, 68, 255), col::accent, t);
-    ImU32 knob = mix(IM_COL32(210, 215, 220, 255), col::accent_ink, t);
-    if (!enabled) { track = col::surface_hi; knob = col::faint; }
+    ImU32 track = mix(alpha(col::veil, hov ? 0.26f : 0.18f), col::accent, t);
+    ImU32 knob = col::knob;
+    if (!enabled) { track = col::surface; knob = alpha(col::knob, 0.55f); }
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float r = h * 0.5f;
     dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), track, r);
-    dl->AddCircleFilled(ImVec2(p.x + r + t * (w - h), p.y + r), r - 4 * S(), knob);
+    const ImVec2 k(p.x + r + t * (w - h), p.y + r);
+    for (int i = 3; i > 0; i--) dl->AddCircleFilled(ImVec2(k.x, k.y + 0.6f * i * S()), r - 2.5f * S() + 0.7f * i * S(), IM_COL32(0, 0, 0, 16));
+    dl->AddCircleFilled(k, r - 2.5f * S(), knob);
     return pressed && enabled;
 }
 
@@ -282,7 +403,7 @@ bool Segmented(const char* id, int* sel, const char* const* items, int n, float 
     const float pad = (w - text_w) / n;
     const ImVec2 p = ImGui::GetCursorScreenPos();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), col::surface, 9 * S());
+    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), col::surface, h * 0.5f);
     // Thumb slides to the selected segment.
     float tx = 0, tw = 0, x = 0;
     for (int i = 0; i < n; i++) {
@@ -292,7 +413,8 @@ bool Segmented(const char* id, int* sel, const char* const* items, int n, float 
     }
     const float ax = approach(ImGui::GetID("x"), tx), aw = approach(ImGui::GetID("w"), tw);
     const float m = 3 * S();
-    if (aw > 2 * m) dl->AddRectFilled(ImVec2(p.x + ax + m, p.y + m), ImVec2(p.x + ax + aw - m, p.y + h - m), IM_COL32(52, 57, 62, 255), 7 * S());
+    const ImVec2 ta(p.x + ax + m, p.y + m), tb(p.x + ax + aw - m, p.y + h - m);
+    if (aw > 2 * m) glass(ta, tb, h * 0.5f, Glass::Pill);
     bool changed = false;
     x = 0;
     for (int i = 0; i < n; i++) {
@@ -307,6 +429,8 @@ bool Segmented(const char* id, int* sel, const char* const* items, int n, float 
                 i == *sel ? col::text : mix(col::dim, col::text, t), items[i]);
         x += sw;
     }
+    // A clear lens slides over the labels and bends them at its edges.
+    if (aw > 2 * m) glass(ta, tb, h * 0.5f, Glass::Lens);
     ImGui::SetCursorScreenPos(p);
     ImGui::Dummy(ImVec2(w, h));
     ImGui::PopID();
@@ -352,7 +476,7 @@ bool Options(const char* id, int* sel, const Option* items, int n, float width) 
         const float t = hover_t(ImGui::IsItemHovered());
         ImGui::PopID();
         const bool on = *sel == i;
-        dl->AddRectFilled(p, ImVec2(p.x + width, p.y + h), alpha(IM_COL32(255, 255, 255, 255), 0.055f * t + (on ? 0.045f : 0)), 8 * S());
+        dl->AddRectFilled(p, ImVec2(p.x + width, p.y + h), alpha(col::veil, 0.06f * t + (on ? 0.055f : 0)), 12 * S());
         text_at(ImVec2(p.x + pad, p.y + 8 * S()), g_semibold, col::text, items[i].title);
         dl->AddText(g_small, g_small->FontSize, ImVec2(snap(p.x + pad), snap(p.y + 10 * S() + ts.y)), col::dim, items[i].desc, nullptr, wrap);
         if (on) draw_icon(ImVec2(p.x + width - 20 * S(), p.y + h * 0.5f), icon::check, col::accent, 0.95f);
@@ -369,7 +493,7 @@ bool ListRow(const char* id, const char* title, const char* sub, const char* rig
     const bool pressed = ImGui::InvisibleButton(id, ImVec2(width, h));
     const float t = hover_t(ImGui::IsItemHovered());
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(p, ImVec2(p.x + width, p.y + h), alpha(IM_COL32(255, 255, 255, 255), 0.055f * t + (selected ? 0.045f : 0)), 8 * S());
+    dl->AddRectFilled(p, ImVec2(p.x + width, p.y + h), alpha(col::veil, 0.06f * t + (selected ? 0.055f : 0)), 12 * S());
     const float cy = p.y + h * 0.5f, pad = 12 * S();
     float x = p.x + pad, end = p.x + width - pad;
     if (dot) dl->AddCircleFilled(ImVec2(x + 3 * S(), cy), 3 * S(), col::accent);
@@ -394,7 +518,7 @@ bool NumberField(const char* id, double* v, double step, const char* fmt, const 
     const float right = (step > 0 ? bw * 2 + 4 * S() : 10 * S()) + (unit ? us.x + 6 * S() : 0);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const bool hov = enabled && ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(p, q);
-    dl->AddRectFilled(p, q, mix(col::surface, col::surface_hi, approach(ImGui::GetID("bg"), hov ? 1.0f : 0.0f)), 8 * S());
+    dl->AddRectFilled(p, q, mix(col::surface, col::surface_hi, approach(ImGui::GetID("bg"), hov ? 1.0f : 0.0f)), h * 0.5f);
     ImGui::BeginDisabled(!enabled);
     ImGui::PushFont(g_num_m);
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12 * S(), (h - g_num_m->FontSize) * 0.5f + 1.5f * S()));
@@ -450,7 +574,9 @@ bool Slider(const char* id, float* v, float lo, float hi, float width) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->AddRectFilled(ImVec2(p.x, cy - 2 * S()), ImVec2(p.x + width, cy + 2 * S()), col::surface_hi, 2 * S());
     dl->AddRectFilled(ImVec2(p.x, cy - 2 * S()), ImVec2(x, cy + 2 * S()), col::accent, 2 * S());
-    dl->AddCircleFilled(ImVec2(x, cy), r + hover_t(ImGui::IsItemHovered()) * S(), col::text);
+    const float kr = r + (1 + hover_t(ImGui::IsItemHovered())) * S();
+    for (int i = 3; i > 0; i--) dl->AddCircleFilled(ImVec2(x, cy + 0.6f * i * S()), kr + 0.7f * i * S(), IM_COL32(0, 0, 0, 16));
+    dl->AddCircleFilled(ImVec2(x, cy), kr, col::knob);
     return changed;
 }
 
@@ -517,7 +643,9 @@ void Tip(const char* text) {
     if (!ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal | ImGuiHoveredFlags_NoSharedDelay | ImGuiHoveredFlags_AllowWhenDisabled)) return;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12 * S(), 9 * S()));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8 * S());
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 12 * S());
     if (ImGui::BeginTooltip()) {
+        popup_glass();
         ImGui::PushFont(g_small);
         ImGui::PushTextWrapPos(300 * S());
         ImGui::TextUnformatted(text);
@@ -525,7 +653,7 @@ void Tip(const char* text) {
         ImGui::PopFont();
         ImGui::EndTooltip();
     }
-    ImGui::PopStyleVar(2);
+    ImGui::PopStyleVar(3);
 }
 
 }  // namespace cadence::ui

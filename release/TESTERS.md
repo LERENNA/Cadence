@@ -1,7 +1,14 @@
-# Cadence 3.0.1 - tester guide
+# Cadence 3.1.0 - tester guide
 
 Thanks for testing! Cadence is a frame limiter for Windows that focuses on **even frame pacing**
 (consistent frametimes) rather than maximum FPS, like RTSS or framepacer. This is a test build.
+
+**New in 3.1.0:**
+- **New look:** a compact 16:9 window made of glass, in light and dark. The sun/moon button switches; *Settings →
+  App → Appearance* can follow Windows. The blurred desktop needs Windows 11 with *Transparency effects* on;
+  elsewhere the window is solid.
+- **New logo**, and a simpler frame-time graph: a flat line is good. Green means limited, grey means not.
+- In the simple view, *Less flicker* is "Reduce VRR flicker" and *Auto* is "Limit automatically".
 
 **New in 3.0.1:**
 - **Single-player games that ship with anti-cheat now work**, for example GTA V story mode, as long as the
@@ -55,7 +62,7 @@ for online play.
    - **Not in the list?** Open a command prompt in the Cadence folder and run `cadencectl ps`. It prints
      exactly what Cadence sees; send that output along.
 3. Pick a frame rate and press **Start**.
-4. Turn on **Limit automatically** if Cadence should do this every time the game runs.
+4. Turn on **Auto** if Cadence should do this every time the game runs.
 5. Turn off other frame limiters (in-game cap, RTSS, NVIDIA/AMD driver cap) for that game.
 
 With G-SYNC / FreeSync: driver V-Sync **on**, in-game V-Sync **off**.
@@ -68,7 +75,7 @@ Things that help most:
 - Does it attach and limit your games? Which ones fail (game name and DirectX version)?
 - Does the game feel smoother than with your usual limiter (RTSS, framepacer, in-game cap)?
 - Does the VRR light match what your monitor shows (its own FPS / refresh counter)?
-- On an OLED: is there less flicker with *Reduce VRR flicker* on?
+- On an OLED: is there less flicker with *Less flicker* on?
 - Crashes, stutters, or anything odd in Cadence or the game.
 
 To record data: switch to **Advanced**, press **Record**, play for about 30-60 seconds, then press **Save**.

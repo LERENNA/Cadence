@@ -41,7 +41,7 @@ void App2::draw_settings() {
             if (ImGui::InvisibleButton(kSections[i], ImVec2(nw, 36 * S()))) section_ = i;
             const float t = ui::approach(ImGui::GetItemID(), ImGui::IsItemHovered() ? 1.0f : 0.0f);
             const float on = ui::approach(ImGui::GetItemID() + 1, section_ == i ? 1.0f : 0.0f);
-            ImGui::GetWindowDrawList()->AddRectFilled(a, ImVec2(a.x + nw, a.y + 36 * S()), ui::alpha(IM_COL32(255, 255, 255, 255), 0.05f * t + 0.07f * on), 8 * S());
+            ImGui::GetWindowDrawList()->AddRectFilled(a, ImVec2(a.x + nw, a.y + 36 * S()), ui::alpha(col::veil, 0.05f * t + 0.07f * on), 18 * S());
             ui::text_at(ImVec2(a.x + 12 * S(), a.y + (36 * S() - ui::semibold()->FontSize) * 0.5f - S()), ui::semibold(), ui::mix(col::dim, col::text, std::max(t, on)), kSections[i]);
         }
         cx = m + nw + 20 * S();
@@ -334,6 +334,10 @@ void App2::settings_display() {
 void App2::settings_app() {
     const float tw = 40 * S(), th = 22 * S();
     bool sw = autostart_ == Autostart::On;
+    ui::Row("Appearance", "Automatic follows the Windows setting.", 264 * S(), [&] {
+        static const char* items[] = {"Automatic", "Light", "Dark"};
+        if (ui::Segmented("theme", &cfg_.theme, items, 3, 264 * S())) save_app_settings();
+    }, 34 * S());
     ui::Row("Start with Windows", autostart_ == Autostart::OtherCopy ? "Another copy of Cadence is set to start with Windows. Turn this on to start this one instead."
                                                                      : "Starts hidden in the system tray, ready to limit your games.",
             tw, [&] { if (ui::Toggle("sww", &sw, !dev_)) toggle_autostart(); }, th);

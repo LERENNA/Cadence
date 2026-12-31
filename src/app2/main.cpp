@@ -3,14 +3,17 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <d3d11.h>
+#include <dcomp.h>
 #include <dwmapi.h>
 #include <dxgi1_2.h>
 #include <shellapi.h>
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
 #include "app2.h"
 #include "diag.h"
+#include "glass.h"
 #include "imgui.h"
 #include "win/storage.h"
 #include "imgui_impl_dx11.h"
@@ -20,6 +23,7 @@
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "dwmapi.lib")
+#pragma comment(lib, "dcomp.lib")
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "version.lib")
 
@@ -41,10 +45,16 @@ ID3D11Device* g_dev = nullptr;
 ID3D11DeviceContext* g_ctx = nullptr;
 IDXGISwapChain1* g_sc = nullptr;
 ID3D11RenderTargetView* g_rtv = nullptr;
+IDCompositionDevice* g_dcomp = nullptr;  // composition swap chain: per-pixel alpha for the glass window
+IDCompositionTarget* g_dtarget = nullptr;
+IDCompositionVisual* g_dvisual = nullptr;
+bool g_backdrop = false;                 // Windows draws the blurred desktop behind the window
+int g_theme = -1;                        // what is applied: bit 0 dark, bit 1 translucent
 std::unique_ptr<cadence::app2::App2> g_app;
 UINT g_resize_w = 0, g_resize_h = 0;
 bool g_hidden = false, g_quitting = false, g_warp = false;
 float g_scale = 1.0f;
+HWND g_hwnd = nullptr;
 float g_new_scale = 0;  // set by WM_DPICHANGED, applied between frames
 bool g_dev_instance = false, g_in_frame = false;
 NOTIFYICONDATAW g_nid = {};
@@ -57,9 +67,9 @@ void create_rtv() {
 
 bool create_device(HWND hwnd) {
     const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_0};
-    if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, levels, 2, D3D11_SDK_VERSION, &g_dev, nullptr, &g_ctx))) {
+    if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels, 2, D3D11_SDK_VERSION, &g_dev, nullptr, &g_ctx))) {
         g_warp = true;
-        if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, levels, 2, D3D11_SDK_VERSION, &g_dev, nullptr, &g_ctx)))
+        if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels, 2, D3D11_SDK_VERSION, &g_dev, nullptr, &g_ctx)))
             return false;
     }
     IDXGIDevice* xd = nullptr;
@@ -69,13 +79,23 @@ bool create_device(HWND hwnd) {
     xd->GetAdapter(&ad);
     ad->GetParent(__uuidof(IDXGIFactory2), reinterpret_cast<void**>(&fac));
     DXGI_SWAP_CHAIN_DESC1 d = {};
-    d.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    d.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    RECT rc = {};
+    GetClientRect(hwnd, &rc);
+    d.Width = static_cast<UINT>(std::max<LONG>(1, rc.right));
+    d.Height = static_cast<UINT>(std::max<LONG>(1, rc.bottom));
+    d.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
     d.SampleDesc.Count = 1;
     d.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
     d.BufferCount = 2;
     d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-    HRESULT hr = fac->CreateSwapChainForHwnd(g_dev, hwnd, &d, nullptr, nullptr, &g_sc);
-    fac->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
+    HRESULT hr = fac->CreateSwapChainForComposition(g_dev, &d, nullptr, &g_sc);
+    if (SUCCEEDED(hr)) hr = DCompositionCreateDevice(xd, __uuidof(IDCompositionDevice), reinterpret_cast<void**>(&g_dcomp));
+    if (SUCCEEDED(hr)) hr = g_dcomp->CreateTargetForHwnd(hwnd, TRUE, &g_dtarget);
+    if (SUCCEEDED(hr)) hr = g_dcomp->CreateVisual(&g_dvisual);
+    if (SUCCEEDED(hr)) hr = g_dvisual->SetContent(g_sc);
+    if (SUCCEEDED(hr)) hr = g_dtarget->SetRoot(g_dvisual);
+    if (SUCCEEDED(hr)) hr = g_dcomp->Commit();
     fac->Release();
     ad->Release();
     xd->Release();
@@ -85,15 +105,38 @@ bool create_device(HWND hwnd) {
 }
 
 void style_frame(HWND hwnd) {
-    BOOL dark = TRUE;
-    DwmSetWindowAttribute(hwnd, 20 /*DWMWA_USE_IMMERSIVE_DARK_MODE*/, &dark, sizeof dark);
-    COLORREF border = RGB(40, 44, 48);
-    DwmSetWindowAttribute(hwnd, 34 /*DWMWA_BORDER_COLOR*/, &border, sizeof border);
     int corner = 2;  // DWMWCP_ROUND
     DwmSetWindowAttribute(hwnd, 33 /*DWMWA_WINDOW_CORNER_PREFERENCE*/, &corner, sizeof corner);
-    // One extended row keeps the system shadow and rounded corners on the client-drawn frame.
-    MARGINS m = {0, 0, 1, 0};
+    // The whole client area is "frame": keeps the system shadow and lets the backdrop show through.
+    MARGINS m = {-1, -1, -1, -1};
     DwmExtendFrameIntoClientArea(hwnd, &m);
+    int acrylic = 3;  // DWMSBT_TRANSIENTWINDOW, Windows 11 22H2 and later
+    g_backdrop = SUCCEEDED(DwmSetWindowAttribute(hwnd, 38 /*DWMWA_SYSTEMBACKDROP_TYPE*/, &acrylic, sizeof acrylic));
+}
+
+bool personalize(const wchar_t* name, bool fallback) {
+    DWORD v = 0, n = sizeof v;
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", name, RRF_RT_REG_DWORD, nullptr, &v, &n) != ERROR_SUCCESS) return fallback;
+    return v != 0;
+}
+
+// Applies light/dark (own setting or Windows') and translucency (Windows' transparency effects).
+void update_theme(HWND hwnd, bool force = false) {
+    static ULONGLONG checked = 0;
+    static bool sys_light = false, transparency = true;
+    if (force || GetTickCount64() - checked > 1000) {
+        sys_light = personalize(L"AppsUseLightTheme", false);
+        transparency = personalize(L"EnableTransparency", true);
+        checked = GetTickCount64();
+    }
+    const int pick = g_app ? g_app->settings().theme : 0;
+    const bool dark = pick == 0 ? !sys_light : pick == 2, translucent = g_backdrop && transparency;
+    const int want = (dark ? 1 : 0) | (translucent ? 2 : 0);
+    if (want == g_theme && !force) return;
+    g_theme = want;
+    BOOL d = dark;
+    DwmSetWindowAttribute(hwnd, 20 /*DWMWA_USE_IMMERSIVE_DARK_MODE*/, &d, sizeof d);
+    cadence::ui::set_theme(dark, translucent);
 }
 
 std::wstring exe_path(HMODULE m) {
@@ -153,6 +196,7 @@ void render_frame() {
         g_scale = g_new_scale;
         g_new_scale = 0;
         cadence::ui::apply_theme(g_scale);
+        g_theme = -1;
         ImGui_ImplDX11_InvalidateDeviceObjects();
     }
     if (g_resize_w) {
@@ -161,15 +205,16 @@ void render_frame() {
         g_resize_w = g_resize_h = 0;
         create_rtv();
     }
+    update_theme(g_hwnd);
     ImGui_ImplDX11_NewFrame();
     ImGui_ImplWin32_NewFrame();
     ImGui::NewFrame();
     g_app->draw();
     ImGui::Render();
-    const ImVec4 bg = ImGui::ColorConvertU32ToFloat4(cadence::ui::col::bg);
-    const float clear[4] = {bg.x, bg.y, bg.z, 1};
+    const float clear[4] = {0, 0, 0, 0};
     g_ctx->OMSetRenderTargets(1, &g_rtv, nullptr);
     g_ctx->ClearRenderTargetView(g_rtv, clear);
+    cadence::glass::begin_frame(g_rtv);
     ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
     g_sc->Present(1, 0);
     g_in_frame = false;
@@ -249,7 +294,7 @@ LRESULT WINAPI WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             break;
         case WM_GETMINMAXINFO: {
             auto* mm = reinterpret_cast<MINMAXINFO*>(l);
-            const SIZE min = g_app ? g_app->min_size() : SIZE{476, 460};
+            const SIZE min = g_app ? g_app->min_size() : SIZE{716, 396};
             mm->ptMinTrackSize = {static_cast<LONG>(min.cx * g_scale), static_cast<LONG>(min.cy * g_scale)};
             return 0;
         }
@@ -356,8 +401,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
     RegisterClassExW(&wc);
     POINT pt = {0, 0};
     g_scale = ImGui_ImplWin32_GetDpiScaleForMonitor(MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY));
-    HWND hwnd = CreateWindowExW(0, wc.lpszClassName, dev ? L"Cadence (dev)" : L"Cadence", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
-                                static_cast<int>(480 * g_scale), static_cast<int>(720 * g_scale), nullptr, nullptr, inst, nullptr);
+    // No WS_SYSMENU: Windows would draw its own caption buttons under ours.
+    HWND hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, wc.lpszClassName, dev ? L"Cadence (dev)" : L"Cadence",
+                                WS_OVERLAPPEDWINDOW & ~WS_SYSMENU, CW_USEDEFAULT, CW_USEDEFAULT,
+                                static_cast<int>(740 * g_scale), static_cast<int>(416 * g_scale), nullptr, nullptr, inst, nullptr);
+    g_hwnd = hwnd;
     style_frame(hwnd);
     if (!create_device(hwnd)) {
         MessageBoxW(hwnd, L"Direct3D 11 is not available.", L"Cadence", MB_ICONERROR);
@@ -373,6 +421,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
     cadence::ui::apply_theme(g_scale);
     ImGui_ImplWin32_Init(hwnd);
     ImGui_ImplDX11_Init(g_dev, g_ctx);
+    if (!cadence::glass::init(g_dev, g_ctx)) cadence::diag::log("glass shaders unavailable, using plain surfaces");
 
     g_app = std::make_unique<cadence::app2::App2>(hwnd, dev);
     const SIZE vs = g_app->view_size();
@@ -405,10 +454,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
     }
     Shell_NotifyIconW(NIM_DELETE, &g_nid);
     g_app.reset();
+    cadence::glass::shutdown();
     ImGui_ImplDX11_Shutdown();
     ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();
     if (g_rtv) g_rtv->Release();
+    if (g_dvisual) g_dvisual->Release();
+    if (g_dtarget) g_dtarget->Release();
+    if (g_dcomp) g_dcomp->Release();
     if (g_sc) g_sc->Release();
     if (g_ctx) g_ctx->Release();
     if (g_dev) g_dev->Release();

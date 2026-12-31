@@ -11,24 +11,20 @@
 
 namespace cadence::ui {
 
+// Theme colours. They change with set_theme(), so never copy them into constants.
 namespace col {
-constexpr ImU32 bg = IM_COL32(14, 16, 18, 255);          // window
-constexpr ImU32 surface = IM_COL32(24, 27, 30, 255);     // fields, resting buttons
-constexpr ImU32 surface_hi = IM_COL32(34, 38, 42, 255);  // hovered
-constexpr ImU32 popup = IM_COL32(22, 25, 28, 255);
-constexpr ImU32 line = IM_COL32(255, 255, 255, 18);      // hairlines
-constexpr ImU32 grid = IM_COL32(255, 255, 255, 13);
-constexpr ImU32 text = IM_COL32(236, 239, 241, 255);
-constexpr ImU32 dim = IM_COL32(138, 146, 154, 255);      // 6:1 on bg
-constexpr ImU32 faint = IM_COL32(108, 116, 124, 255);    // decoration and disabled only
-constexpr ImU32 accent = IM_COL32(61, 219, 160, 255);    // primary action, "on"
-constexpr ImU32 accent_ink = IM_COL32(6, 20, 14, 255);
-// Graph series. Checked for lightness, contrast on bg and colour-blind separation (all pairs).
-constexpr ImU32 frametime = IM_COL32(31, 184, 138, 255);
-constexpr ImU32 latency = IM_COL32(106, 140, 245, 255);
-constexpr ImU32 display = IM_COL32(222, 133, 40, 255);
-constexpr ImU32 warn = IM_COL32(250, 200, 80, 255);
-constexpr ImU32 error = IM_COL32(255, 107, 107, 255);
+extern ImU32 bg;          // window base (its alpha lets the blurred desktop through)
+extern ImU32 veil;        // white (dark theme) or black (light theme), for hover and selection fills
+extern ImU32 surface;     // fields, resting buttons
+extern ImU32 surface_hi;  // hovered
+extern ImU32 line;        // hairlines
+extern ImU32 grid;
+extern ImU32 text, dim, faint;  // faint: decoration and disabled only
+extern ImU32 accent, accent_hi, accent_ink;  // primary action, "on"
+extern ImU32 knob;
+// Graph series. Checked for lightness, contrast and colour-blind separation (all pairs) in both themes.
+extern ImU32 frametime, latency, display;
+extern ImU32 warn, error;
 }  // namespace col
 
 // Segoe Fluent Icons / MDL2 code points (UTF-8)
@@ -53,6 +49,8 @@ constexpr const char* check = "\xEE\x9C\xBE";       // E73E
 constexpr const char* search = "\xEE\x9C\xA1";      // E721
 constexpr const char* stats = "\xEE\xA7\x92";       // E9D2
 constexpr const char* more = "\xEE\x9C\x92";        // E712
+constexpr const char* sun = "\xEE\x9C\x86";         // E706
+constexpr const char* moon = "\xEE\x9C\x88";        // E708
 constexpr const char* win_min = "\xEE\xA4\xA1";     // E921
 constexpr const char* win_max = "\xEE\xA4\xA2";     // E922
 constexpr const char* win_restore = "\xEE\xA4\xA3"; // E923
@@ -61,6 +59,9 @@ constexpr const char* win_close = "\xEE\xA2\xBB";   // E8BB
 
 // (Re)builds fonts and style for a UI scale. Call again when the DPI changes.
 void apply_theme(float scale);
+// translucent: the window lets the desktop show through (needs Windows 11 and transparency effects).
+void set_theme(bool dark, bool translucent);
+bool dark();
 float S();
 
 // ---- animation. Values ease towards their target; begin_frame() resets the "still moving" flag.
@@ -87,6 +88,18 @@ void text_at(ImVec2 p, ImFont* f, ImU32 c, const char* s);
 float text_fit(ImVec2 p, float max_w, ImFont* f, ImU32 c, const char* s);
 void hline(ImVec2 p, float w, ImU32 c = col::line);
 void fill_under(ImDrawList* dl, const std::vector<ImVec2>& pts, float bottom, float ref_y, ImU32 top_col);
+
+// ---- glass (see glass.h)
+enum class Glass {
+    Panel,   // resting surface on the window background
+    Pill,    // small raised surface: selected segment, chips
+    Lens,    // clear lens over content that is already drawn
+    Accent,  // primary action
+};
+void glass(ImVec2 a, ImVec2 b, float radius, Glass kind, float opacity = 1);
+void popup_glass();  // call right after BeginPopup / BeginPopupModal / BeginTooltip
+// The mark: a disc cut by one leaning line, its halves slipped by one step.
+void logo(ImVec2 centre, float size, ImU32 color);
 
 // ---- controls
 enum class Kind { Primary, Plain, Ghost, Danger };

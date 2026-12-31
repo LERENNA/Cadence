@@ -134,8 +134,9 @@ void App2::load_app_settings() {
         else if (k == "graph_seconds") cfg_.graph_seconds = std::clamp(static_cast<float>(std::atof(v.c_str())), 2.0f, 60.0f);
         else if (k == "selected") cfg_.selected = v;
         else if (k == "advanced") cfg_.advanced = b;
+        else if (k == "theme") cfg_.theme = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "vrr_override") cfg_.vrr_override = std::clamp(std::atoi(v.c_str()), 0, 2);
-        else if (k == "simple_size" || k == "advanced_size") {
+        else if (k == "simple_size_wide" || k == "advanced_size_wide") {
             int sw = 0, sh = 0;
             if (std::sscanf(v.c_str(), "%dx%d", &sw, &sh) == 2 && sw >= 300 && sh >= 300 && sw < 10000 && sh < 10000)
                 (k[0] == 's' ? cfg_.simple_size : cfg_.advanced_size) = {sw, sh};
@@ -157,9 +158,10 @@ void App2::save_app_settings() {
     s += "stats_tab=" + std::to_string(cfg_.stats_tab) + "\n";
     s += "graph_seconds=" + std::string(b) + "\n";
     s += "advanced=" + std::string(cfg_.advanced ? "1" : "0") + "\n";
+    s += "theme=" + std::to_string(cfg_.theme) + "\n";
     s += "vrr_override=" + std::to_string(cfg_.vrr_override) + "\n";
-    s += "simple_size=" + std::to_string(cfg_.simple_size.cx) + "x" + std::to_string(cfg_.simple_size.cy) + "\n";
-    s += "advanced_size=" + std::to_string(cfg_.advanced_size.cx) + "x" + std::to_string(cfg_.advanced_size.cy) + "\n";
+    s += "simple_size_wide=" + std::to_string(cfg_.simple_size.cx) + "x" + std::to_string(cfg_.simple_size.cy) + "\n";
+    s += "advanced_size_wide=" + std::to_string(cfg_.advanced_size.cx) + "x" + std::to_string(cfg_.advanced_size.cy) + "\n";
     s += "selected=" + cfg_.selected + "\n";
     win::write_text_file(settings_file_, s);
 }

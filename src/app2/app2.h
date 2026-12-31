@@ -34,8 +34,9 @@ struct AppSettings {
     float graph_seconds = 10.0f;
     std::string selected;  // exe of the selected profile
     bool advanced = false;     // which of the two views is shown
+    int theme = 0;             // 0 follow Windows, 1 light, 2 dark
     int vrr_override = 0;      // 0 automatic, 1 variable refresh, 2 fixed refresh
-    SIZE simple_size = {480, 720}, advanced_size = {940, 680};  // unscaled window sizes
+    SIZE simple_size = {740, 416}, advanced_size = {1040, 640};  // unscaled window sizes
 };
 
 // Shared helpers (app2.cpp)
@@ -68,7 +69,7 @@ public:
     void dismiss_popups() { dismiss_popups_ = true; }
     // Window sizes in unscaled pixels; each view remembers its own.
     SIZE view_size() const { return cfg_.advanced ? cfg_.advanced_size : cfg_.simple_size; }
-    SIZE min_size() const { return cfg_.advanced ? SIZE{620, 460} : SIZE{476, 600}; }
+    SIZE min_size() const { return cfg_.advanced ? SIZE{760, 480} : SIZE{716, 396}; }
     void on_resized();
 
 private:

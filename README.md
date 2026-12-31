@@ -5,6 +5,8 @@
 
 # Cadence - frame pacing for Windows games
 
+[![Tests](https://github.com/LERENNA/Cadence/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/LERENNA/Cadence/actions/workflows/test.yml)
+
 Cadence is a frame limiter built for **even frametimes**, not maximum FPS. It loads into a D3D10/11/12 game (only when
 you ask it to), paces `Present` on an absolute deadline grid, and shows what it did: present timing measured in the
 game, OS-reported display timing, and PresentMon ground truth in the benchmark.
@@ -131,7 +133,13 @@ powershell -ExecutionPolicy Bypass -File build.ps1 -Package   # + dist\Cadence
 build\x64-release\bin\cadence_hwtests.exe                     # timer/display/vblank tests on your PC
 powershell -ExecutionPolicy Bypass -File tests\integration.ps1  # every mode against paceprobe
 powershell -ExecutionPolicy Bypass -File make-release.ps1     # tester zip + SHA-256 in dist\release
+powershell -ExecutionPolicy Bypass -File tests\package.ps1 -Package <unzipped release> -Part start   # the packaged app
 ```
+
+Every change is also built and tested on clean Windows Server 2022 and 2025 machines by GitHub
+([workflow](.github/workflows/test.yml)): app start, all limiter types in 64- and 32-bit games, crashes and restarts, the
+anti-cheat rule, and a five-minute run that looks for leaks. Those machines have no graphics card or real monitor, so
+smoothness, VRR, Reflex and frame generation can only be judged on a real PC.
 
 The tester zip contains both apps, the DLLs, `TESTERS.md` (install, SmartScreen/antivirus notes,
 what to report) and `THIRD-PARTY-NOTICES.txt` (licenses of Dear ImGui, Inter and NVAPI, required when

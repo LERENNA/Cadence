@@ -1,7 +1,18 @@
-# Cadence 3.3.1 - tester guide
+# Cadence 3.3.2 - tester guide
 
 Thanks for testing! Cadence is a frame limiter for Windows that focuses on **even frame pacing**
 (consistent frametimes) rather than maximum FPS, like RTSS or framepacer. This is a test build.
+
+**New in 3.3.2** (fixes only, found by a code review and tests on other Windows versions):
+- **Safer around anti-cheat:** also finds it when it sits further up in the game's folder, and when a game ships two kinds.
+- **Survives a graphics driver update or crash** while it is open. Before, the window stayed dead until you ended it.
+- **Remote and virtual displays** that report 1 Hz no longer lead to a 1 FPS limit.
+- **Your games are safe** if `profiles.ini` is locked while Cadence starts. The previous file is also kept as `profiles.ini.bak`.
+- **Restarting a game while Cadence is in the tray** works properly, and recordings keep all their frames there.
+- Names in Cyrillic, Greek, Chinese, Japanese, Korean and more are shown instead of "???".
+- Works when Cadence runs as administrator and the game does not. The window always fits the screen.
+- In games: the limiter finds its way back to the main window, and Cadence no longer gets in the way when a game rebuilds
+  its graphics device.
 
 **New in 3.3.1:**
 - First public version. Cadence is now open source under the MIT license: https://github.com/LERENNA/Cadence.

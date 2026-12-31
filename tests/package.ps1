@@ -225,7 +225,7 @@ function Test-Limit([int]$bits) {
         @('VRR optimized', -1, @('--mode', 'vrr', '--headroom', 'auto'), @()),
         @('Reflex without NVIDIA', $Fps, @('--mode', 'reflex', '--fps', "$Fps"), @()),
         @('frame generation 2x', $Fps, @('--mode', 'framegen', '--fg', '2', '--fps', "$Fps"), @('--fakegen', '2')),
-        @('refresh-aligned', -1, @('--mode', 'refresh', '--fps', '30'), @()),
+        @('refresh-aligned', -3, @('--mode', 'refresh', '--fps', '30'), @()),
         @('less flicker', -2, @('--mode', 'precision', '--steady', '--fps', '60'), @('--cpu-ms', '22')),
         @('Direct3D 12', $Fps, @('--mode', 'precision', '--fps', "$Fps"), @('--d3d12'))
     )
@@ -243,6 +243,7 @@ function Test-Limit([int]$bits) {
             $ok = $attached -eq 0 -and -not $g.HasExited -and $(switch ($c[1]) {
                     0 { $f -gt $Fps * 1.1 }                                 # nothing holds it back
                     -1 { $f -gt 20 -and $ap -gt 0 -and $f -lt $ap * 1.02 }  # follows this display, or runs below it
+                    -3 { $f -gt 25 -and $f -lt 36 }                   # a whole fraction of what the display really does (often unknown here)
                     -2 { $ap -gt 30 -and $ap -lt 47 }                 # needs 23 ms per frame: the cap must come down
                     default { [math]::Abs($f - $c[1]) -lt $c[1] * 0.015 }
                 })
@@ -386,7 +387,7 @@ try {
     Check 'test script' $false "$($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
 } finally {
     Stop-Tracked
-    if ($Part -in 'start', 'trouble', 'auto', 'soak') { Remove-Item $ini, $profilesIni -ErrorAction SilentlyContinue }
+    if ($Part -in 'start', 'trouble', 'auto', 'soak') { Remove-Item $ini, $profilesIni, "$profilesIni.bak" -ErrorAction SilentlyContinue }
     Start-Sleep -Milliseconds 500
     Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
 }

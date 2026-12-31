@@ -27,6 +27,8 @@ struct Profile {
     Headroom headroom = Headroom::Auto;
     double headroom_fps = 3.0;
     bool steady = false;        // lower the cap to what the game can sustain (see SteadyCap)
+    int fg_multiplier = 0;      // FrameGen: 0 = ask the driver, else 2..6
+    bool reflex_boost = false;  // Reflex: keep GPU clocks up
     int max_frame_latency = 0;  // D3D11 only; 0 = leave the game's value alone
     // Diagnostics (A/B testing of the hook's own per-frame side effects).
     bool frame_stats = true;    // sample DXGI frame statistics after Present (display feedback)

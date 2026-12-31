@@ -78,6 +78,8 @@ std::string serialize_profile(const Profile& p) {
     kv("fps", num(p.pacer.fps));
     kv("headroom", to_string(p.headroom));
     kv("headroom_fps", num(p.headroom_fps));
+    if (p.fg_multiplier) kv("fg_multiplier", std::to_string(p.fg_multiplier));
+    if (p.reflex_boost) kv("reflex_boost", "1");
     kv("steady", p.steady ? "1" : "0");
     kv("sync_offset_us", num(p.pacer.sync_offset_us));
     kv("auto_offset", p.pacer.auto_offset ? "1" : "0");
@@ -158,6 +160,7 @@ ProfileSet ProfileSet::parse(std::string_view text, std::vector<std::string>* er
         else if (iequals(k, "wait")) { auto m = parse_wait_method(v); if (m) cur->wait.method = *m; else ok = false; }
         else if (iequals(k, "auto_offset")) cur->pacer.auto_offset = (v == "1" || iequals(v, "true"));
         else if (iequals(k, "single_player")) cur->single_player = (v == "1" || iequals(v, "true"));
+        else if (iequals(k, "reflex_boost")) cur->reflex_boost = (v == "1" || iequals(v, "true"));
         else if (iequals(k, "steady")) cur->steady = (v == "1" || iequals(v, "true"));
         else if (iequals(k, "boost_priority")) cur->wait.boost_priority = (v == "1" || iequals(v, "true"));
         else if (iequals(k, "frame_stats")) cur->frame_stats = (v == "1" || iequals(v, "true"));
@@ -171,6 +174,7 @@ ProfileSet ProfileSet::parse(std::string_view text, std::vector<std::string>* er
         else if (iequals(k, "predictor_decay_us")) cur->pacer.predictor_decay_us = d;
         else if (iequals(k, "min_spin_us")) cur->wait.min_spin_us = d;
         else if (iequals(k, "max_spin_us")) cur->wait.max_spin_us = d;
+        else if (iequals(k, "fg_multiplier")) cur->fg_multiplier = (d >= 2 && d <= 6) ? static_cast<int>(d) : 0;
         else if (iequals(k, "max_frame_latency")) cur->max_frame_latency = static_cast<int>(d);
         if (!ok) err("bad value for " + std::string(k));
     }

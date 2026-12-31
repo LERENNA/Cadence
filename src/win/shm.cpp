@@ -49,7 +49,7 @@ proto::Config to_wire(const Profile& p) {
     c.headroom = static_cast<int32_t>(p.headroom);
     c.flags = (p.pacer.auto_offset ? proto::kCfgAutoOffset : 0) | (p.wait.boost_priority ? proto::kCfgBoostPriority : 0) |
               (p.frame_stats ? 0 : proto::kCfgNoFrameStats) | (p.power_optout ? 0 : proto::kCfgNoPowerOptOut) |
-              (p.steady ? proto::kCfgSteady : 0);
+              (p.steady ? proto::kCfgSteady : 0) | (p.reflex_boost ? proto::kCfgReflexBoost : 0) | ((p.fg_multiplier & 15) << proto::kCfgFgShift);
     c.max_frame_latency = p.max_frame_latency;
     c.fps = p.pacer.fps;
     c.headroom_fps = p.headroom_fps;
@@ -73,6 +73,8 @@ Profile from_wire(const proto::Config& c) {
     p.frame_stats = (c.flags & proto::kCfgNoFrameStats) == 0;
     p.power_optout = (c.flags & proto::kCfgNoPowerOptOut) == 0;
     p.steady = (c.flags & proto::kCfgSteady) != 0;
+    p.reflex_boost = (c.flags & proto::kCfgReflexBoost) != 0;
+    p.fg_multiplier = (c.flags >> proto::kCfgFgShift) & 15;
     p.max_frame_latency = c.max_frame_latency;
     p.pacer.fps = c.fps;
     p.headroom_fps = c.headroom_fps;

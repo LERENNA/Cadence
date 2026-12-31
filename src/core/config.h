@@ -11,6 +11,8 @@ enum class Mode : int32_t {
     Precision = 1,       // deadline grid at a fixed FPS
     RefreshAligned = 2,  // experimental: presents placed relative to the measured vblank
     VrrOptimized = 3,    // precision limiter at (VRR ceiling - headroom)
+    FrameGen = 4,        // fps = output rate; with the game's Reflex, rendered frames are limited to fps / multiplier
+    Reflex = 5,          // precision limiter plus NVIDIA Reflex, which keeps the render queue empty
 };
 
 // Where the precision limiter waits relative to Present.

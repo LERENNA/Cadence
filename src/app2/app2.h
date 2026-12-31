@@ -44,7 +44,7 @@ double now_s();
 inline std::string u8(const std::wstring& w) { return win::to_utf8(w); }
 std::wstring file_dialog(HWND owner, bool save, const wchar_t* filter, const wchar_t* def_ext, const std::wstring& initial = L"");
 constexpr const wchar_t* kExeFilter = L"Programs (*.exe)\0*.exe\0";
-extern const char* const kModeNames[4];       // index = cadence::Mode
+extern const char* const kModeNames[6];       // index = cadence::Mode
 extern const char* const kPlacementNames[3];  // UI order: front, predictive, back
 Placement placement_from_ui(int i);
 int placement_to_ui(Placement p);
@@ -86,6 +86,8 @@ private:
     static unsigned vrr_color(int level);
     void recommend(Profile& p) const;
     void set_target(double fps, Mode mode);
+    // Limiter types, in the order people should consider them. Returns true when another one was picked.
+    bool type_options(Profile& p, float width);
     void changed();  // apply now if the game is connected, otherwise just save
 
     // view_main.cpp
@@ -192,10 +194,6 @@ private:
     char fps_text_[24] = {};
     bool fps_editing_ = false;
     bool open_target_ = false;
-    // Stop remembers the mode, so starting again resumes it.
-    Mode resume_mode_ = Mode::Precision;
-    int resume_for_ = -2;
-    double resume_fps_ = 0;
     win::VrrMonitor vrr_;
     // Readouts and statistics, refreshed four times a second (readable, and cheap).
     struct Live { bool valid = false, has_display = false; double fps = 0, frametime = 0, latency = 0, display = 0; };

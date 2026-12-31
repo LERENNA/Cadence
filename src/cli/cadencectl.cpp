@@ -35,9 +35,11 @@ void usage() {
         "target:  --pid N | --name game.exe\n"
         "options:\n"
         "  --profile             start from the saved profile for the game's exe\n"
-        "  --mode M              off | precision | refresh | vrr\n"
+        "  --mode M              off | precision | refresh | vrr | framegen | reflex\n"
         "  --placement P         front | back | predictive          (precision / vrr)\n"
         "  --fps F               target FPS (fractional ok)\n"
+        "  --fg N                framegen: multiplier (default: ask the driver)\n"
+        "  --reflex-boost        reflex: keep GPU clocks up\n"
         "  --single-player       you use this game for single player: load although anti-cheat is\n"
         "                        installed. It must not be running.\n"
         "  --steady              lower the cap to a rate the game can hold (less VRR flicker)\n"
@@ -88,7 +90,7 @@ bool parse(int argc, wchar_t** argv, Args& a) {
         else if (s == L"--watch") a.watch = true;
         else if (s == L"--wait-exit") a.wait_exit = true;
         else if (s == L"--profile") a.use_profile = true;
-        else if (s == L"--no-auto-offset" || s == L"--boost" || s == L"--no-frame-stats" || s == L"--steady" || s == L"--single-player" || s == L"--no-steady" || s == L"--no-power-optout")
+        else if (s == L"--no-auto-offset" || s == L"--boost" || s == L"--no-frame-stats" || s == L"--steady" || s == L"--single-player" || s == L"--reflex-boost" || s == L"--no-steady" || s == L"--no-power-optout")
             a.opts.push_back({narrow(s.c_str()), ""});
         else if (s.rfind(L"--", 0) == 0) a.opts.push_back({narrow(s.c_str()), narrow(next().c_str())});
         else if (a.cmd == "analyze" || a.cmd == "ps") a.dir = s;
@@ -116,6 +118,8 @@ bool apply_opts(Profile& p, const Args& a) {
         else if (k == "--boost") p.wait.boost_priority = true;
         else if (k == "--steady") p.steady = true;
         else if (k == "--single-player") p.single_player = true;
+        else if (k == "--reflex-boost") p.reflex_boost = true;
+        else if (k == "--fg") p.fg_multiplier = static_cast<int>(d);
         else if (k == "--no-steady") p.steady = false;
         else if (k == "--no-frame-stats") p.frame_stats = false;
         else if (k == "--no-power-optout") p.power_optout = false;
@@ -180,8 +184,14 @@ void print_status(const proto::Shared& s) {
                     to_string(static_cast<RefreshState>(st.refresh_state)), st.refresh_hz_measured, st.refresh_jitter_us,
                     st.refresh_confidence, st.refresh_divisor, st.sync_offset_us, static_cast<long long>(st.offset_hits),
                     static_cast<long long>(st.offset_misses));
-    if (st.api_flags & proto::kApiFrameGen)
-        std::printf("  WARNING: frame generation (DLSS-G) loaded - the cap applies to the output stream incl. generated frames\n");
+    const int fg = (st.api_flags >> proto::kApiFgShift) & 15;
+    if (p.pacer.mode == Mode::Reflex || p.pacer.mode == Mode::FrameGen)
+        std::printf("  limited by: %s | frame generation: %s\n",
+                    (st.api_flags & proto::kApiReflexGame) && fg > 1 ? "the game's Reflex, rendered frames only" : st.api_flags & proto::kApiReflexGame ? "Cadence + the game's Reflex"
+                    : st.api_flags & proto::kApiReflexDriver ? "Cadence + Reflex" : "Cadence",
+                    fg > 1 ? (std::to_string(fg) + "x").c_str() : "off");
+    else if (st.api_flags & proto::kApiFrameGen)
+        std::printf("  note: frame generation (DLSS-G) loaded - use --mode framegen while it is on\n");
     if (st.max_frame_latency_orig >= 0) std::printf("  D3D11 max frame latency overridden (game value %d)\n", st.max_frame_latency_orig);
 }
 

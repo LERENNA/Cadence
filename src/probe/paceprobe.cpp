@@ -15,10 +15,13 @@
 #include <d3dcompiler.h>
 #include <dxgi1_6.h>
 #include <immintrin.h>
+#include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdint>
 #include <string>
+#include <thread>
 #include <vector>
 
 #pragma comment(lib, "d3d11.lib")
@@ -31,12 +34,13 @@ namespace {
 struct Args {
     double seconds = 0, cpu_ms = 1.5, jitter_ms = 2.0, spike_ms = 2.5;
     int spike_every = 61, gpu_iters = 200, vsync = 0, windowed = 0, adapter = -1, d3d12 = 0;
+    int reflex = 0, fakegen = 0;  // own NVIDIA Reflex / N presents per rendered frame from a second thread
     int width = 1280, height = 720, x = 40, y = 40;
     uint32_t seed = 1234;
     std::wstring log;
 } A;
 
-bool g_quit = false;
+std::atomic<bool> g_quit{false};
 
 LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if ((m == WM_KEYDOWN && w == VK_ESCAPE) || m == WM_CLOSE || m == WM_DESTROY) { g_quit = true; return 0; }
@@ -85,12 +89,33 @@ void parse_args() {
         else if (a == L"--windowed") A.windowed = 1;
         else if (a == L"--adapter") A.adapter = _wtoi(nx());
         else if (a == L"--d3d12") A.d3d12 = 1;
+        else if (a == L"--reflex") A.reflex = 1;
+        else if (a == L"--fakegen") A.fakegen = _wtoi(nx());
         else if (a == L"--size") { A.width = _wtoi(nx()); A.height = _wtoi(nx()); }
         else if (a == L"--pos") { A.x = _wtoi(nx()); A.y = _wtoi(nx()); }
         else if (a == L"--log") A.log = nx();
     }
     LocalFree(argv);
 }
+
+// NVIDIA Reflex as a game uses it (nvapi.h): one sleep mode, one Sleep at the start of each frame.
+struct GameReflex {
+    int(__cdecl* set)(IUnknown*, void*) = nullptr;
+    int(__cdecl* nap)(IUnknown*) = nullptr;
+    IUnknown* dev = nullptr;
+    void init(IUnknown* d) {
+        HMODULE m = LoadLibraryW(sizeof(void*) == 8 ? L"nvapi64.dll" : L"nvapi.dll");
+        auto q = m ? reinterpret_cast<void*(__cdecl*)(unsigned)>(GetProcAddress(m, "nvapi_QueryInterface")) : nullptr;
+        if (!q || reinterpret_cast<int(__cdecl*)()>(q(0x0150E828))() != 0) return;
+        set = reinterpret_cast<int(__cdecl*)(IUnknown*, void*)>(q(0xAC1CA9E0));
+        nap = reinterpret_cast<int(__cdecl*)(IUnknown*)>(q(0x852CD1D2));
+        struct { uint32_t version; uint8_t on, boost; uint32_t us; uint8_t markers, queue, rsvd[30]; } p = {};
+        p.version = sizeof(p) | (1u << 16);
+        p.on = 1;
+        if (set && set(d, &p) == 0) dev = d;
+    }
+    void sleep() { if (dev) nap(dev); }
+} g_reflex;
 
 struct Rec { int64_t sim, call, ret; float work_us; };
 
@@ -250,7 +275,37 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     uint64_t frame = 0;
     const UINT pflags = (tearing && !A.vsync) ? DXGI_PRESENT_ALLOW_TEARING : 0;
 
+    if (A.reflex) g_reflex.init(A.d3d12 ? static_cast<IUnknown*>(d12) : static_cast<IUnknown*>(dev));
+
+    // Imitation of frame generation: this thread presents N times per rendered frame, evenly spaced over
+    // the average render interval; the game loop below only simulates and hands frames over.
+    std::atomic<uint64_t> handed{0}, taken{0};
+    std::thread generator;
+    if (A.fakegen > 1 && !A.d3d12) generator = std::thread([&] {
+        double avg = freq / 60;
+        int64_t last = 0;
+        while (!g_quit) {
+            while (handed.load() == taken.load()) { if (g_quit) return; _mm_pause(); }
+            const int64_t now = qpc();
+            if (last) avg += (std::min(static_cast<double>(now - last), freq / 5) - avg) * 0.1;
+            last = now;
+            taken.fetch_add(1);  // the game may start its next frame
+            for (int k = 0; k < A.fakegen; k++) {
+                while (qpc() < now + static_cast<int64_t>(k * avg / A.fakegen)) _mm_pause();
+                ctx->OMSetRenderTargets(1, &rtv, nullptr);
+                ctx->RSSetViewports(1, &vp);
+                ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                ctx->VSSetShader(vs, nullptr, 0);
+                ctx->PSSetShader(ps, nullptr, 0);
+                ctx->PSSetConstantBuffers(0, 1, &cbuf);
+                ctx->Draw(3, 0);
+                sc->Present(0, pflags);
+            }
+        }
+    });
+
     while (!g_quit) {
+        if (A.reflex) g_reflex.sleep();
         MSG msg;
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
         // ---- frame start: the time a game samples for animation / input
@@ -263,6 +318,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         if (A.spike_every > 0 && frame % A.spike_every == static_cast<uint64_t>(A.spike_every) - 1) work_ms += A.spike_ms;
         const int64_t until = sim + static_cast<int64_t>(work_ms * 1e-3 * freq);
         while (qpc() < until) _mm_pause();
+        if (generator.joinable()) {
+            while (taken.load() != handed.load() && !g_quit) _mm_pause();
+            handed.fetch_add(1);
+            frame++;
+            continue;
+        }
 
         // ---- GPU work + moving bar (one screen width per 2 s, driven by sim time)
         const float bar = static_cast<float>(std::fmod(secs * 0.5, 1.0));
@@ -318,6 +379,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         frame++;
     }
 
+    g_quit = true;
+    if (generator.joinable()) generator.join();
     if (!A.log.empty()) {
         FILE* f = _wfopen(A.log.c_str(), L"w");
         if (f) {

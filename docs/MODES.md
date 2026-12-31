@@ -129,6 +129,33 @@ How the other settings interact. Cadence changes **none** of them; it only repor
 | NVIDIA Reflex (if the game has it) | On | Reflex reduces render-queue latency; Cadence's cap stays below the ceiling |
 | NVIDIA Low Latency Mode Ultra | Either | With G-SYNC it also auto-caps; keep Cadence's cap lower or turn one off |
 
+## Reflex
+
+The precision limiter plus NVIDIA Reflex. Reflex lets the render queue drain before the next frame starts, so its input is
+fresher; the rate stays with Cadence's own clock. The driver's own rate limit was measured first and is much less even: at a
+target of 138.23 FPS it gave 133 FPS and SD 1.7 ms, the combination 138.23 FPS and SD 0.02 ms (RTX 4090, test game).
+
+- The game has Reflex and it is on: Cadence works with it.
+- It has none: Cadence calls Reflex for it, through NVIDIA's public NVAPI functions. DirectX 11 and 12.
+- No NVIDIA card: own low-latency timing, and Cadence says so.
+- *Boost* keeps GPU clocks up.
+
+Effect in a GPU-bound test (about 45 FPS, two 5 s runs each): the input was 22 ms old when Present returned without
+Reflex, 13 ms and 1 ms with it. This is not click-to-photon latency. Where the cap is easily reached there is no queue, and
+nothing to gain. After switching Reflex on or off inside the game, press Apply again.
+
+## Frame generation
+
+The target is the final rate, generated frames included.
+
+- **DLSS (the game's Reflex is on):** the rendered frames are limited to target / multiplier through the game's Reflex. The
+  driver reports the multiplier. Generated frames are left alone, because the generator spaces them itself.
+- **Others, for example FSR:** every output frame is placed on the grid before Present. Never after it, which would stall
+  the generator's thread. Set the multiplier by hand if it is not detected.
+- Frame generation off: works like Precision.
+
+Tested with an imitation of 2x frame generation, not with a DLSS or FSR game yet.
+
 ## What "missed deadline" means
 
 A frame reached its Present deadline more than 50 µs late, almost always because the game's own

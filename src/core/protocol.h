@@ -28,6 +28,8 @@ enum ConfigFlags : int32_t {
     kCfgBoostPriority = 1 << 1,
     kCfgNoFrameStats = 1 << 2,    // diagnostic: never call GetFrameStatistics (no display feedback)
     kCfgNoPowerOptOut = 1 << 3,   // diagnostic: keep Windows power throttling (applied at DLL load)
+    kCfgReflexBoost = 1 << 5,
+    kCfgFgShift = 8,              // bits 8..11: frame generation multiplier, 0 = automatic
     kCfgSteady = 1 << 4,          // lower the cap to a rate the game can sustain (SteadyCap)
 };
 
@@ -64,6 +66,10 @@ enum ApiFlags : int32_t {
     kApiFlipModel = 1 << 6,
     kApiTearingFlag = 1 << 7,   // swap chain created with ALLOW_TEARING
     kApiWaitable = 1 << 8,      // frame-latency waitable object swap chain
+    kApiReflexDriver = 1 << 9,   // Reflex active, called by Cadence
+    kApiReflexGame = 1 << 10,    // Reflex active, called by the game
+    kApiReflexNone = 1 << 11,    // Reflex asked for but not usable: own low-latency timing
+    kApiFgShift = 16,            // bits 16..19: frame generation multiplier in effect
 };
 
 enum InitState : int32_t {

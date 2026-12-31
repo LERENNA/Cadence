@@ -477,7 +477,12 @@ float App2::draw_banners(float x, float y, float w) {
     std::vector<B> bs;
     if (st.init_state == proto::kInitFailed) bs.push_back({2, "Could not hook this game. It may use Vulkan, OpenGL or D3D9, which Cadence does not support."});
     else if (st.init_state == proto::kInitHooked && st.presents == 0) bs.push_back({1, "No frames seen yet. Vulkan, OpenGL and D3D9 games are not supported."});
-    if (st.api_flags & proto::kApiFrameGen) bs.push_back({1, "Frame generation is on: the limit applies to output frames, including generated ones."});
+    if (st.api_flags & proto::kApiFrameGen) {
+        const int fg = (st.api_flags >> proto::kApiFgShift) & 15;
+        if (cfg.pacer.mode == Mode::FrameGen) { if (fg < 2) bs.push_back({0, "This game has frame generation, but it is off right now. The limit works like Precision until you turn it on."}); }
+        else if (cfg.pacer.mode != Mode::Off) bs.push_back({0, "This game has frame generation. While you use it, pick the limiter type Frame generation."});
+    }
+    if (st.api_flags & proto::kApiReflexNone) bs.push_back({0, "NVIDIA Reflex is not available here. Cadence keeps input delay low with its own timing."});
     if (cfg.pacer.mode == Mode::RefreshAligned) {
         const auto rs = static_cast<RefreshState>(st.refresh_state);
         if (rs == RefreshState::Unstable) bs.push_back({1, "Refresh rate is not steady, so VRR is probably active. Using the precision limiter instead."});
@@ -532,7 +537,9 @@ void App2::refresh_stats() {
             prev_q = rec[i].display_qpc;
         }
     }
-    if (n) live_ = {true, nd > 0, ft > 0 ? 1000.0 * n / ft : 0, ft / n, lat / n, nd ? disp / nd : 0};
+    const int api = session_->shared().status.api_flags;
+    const bool hidden = (api & proto::kApiReflexGame) || ((api >> proto::kApiFgShift) & 15) > 1;  // frame start not visible from Present
+    if (n) live_ = {true, nd > 0, ft > 0 ? 1000.0 * n / ft : 0, ft / n, hidden ? 0 : lat / n, nd ? disp / nd : 0};
 }
 
 void App2::draw_readouts(float x, float y, float w) {
@@ -554,7 +561,7 @@ void App2::draw_readouts(float x, float y, float w) {
     Series ss[] = {
         {"ft", "Frametime", col::frametime, &cfg_.show_frametime, on ? fmt("%.2f", live_.frametime) : none,
          "Time between frames handed to Windows, averaged over the last second. Click to show or hide its line."},
-        {"lat", "Latency", col::latency, &cfg_.show_latency, on ? fmt("%.1f", live_.latency) : none,
+        {"lat", "Latency", col::latency, &cfg_.show_latency, on && live_.latency > 0 ? fmt("%.1f", live_.latency) : none,
          "Frame start to Present: how old the frame's input is when it is submitted. It is not click-to-photon latency. Click to show or hide its line."},
         {"disp", "Display", col::display, &cfg_.show_display, on && live_.has_display ? fmt("%.2f", live_.display) : none,
          vrr_on ? "Not reliable while VRR is on: Windows reports display times as if the refresh rate were fixed. Judge smoothness by Frametime instead. Click to show or hide its line."
@@ -648,6 +655,7 @@ void App2::draw_graph(ImVec2 p0, ImVec2 p1) {
             prev_q = r.display_qpc;
         }
     }
+    if (live_.latency <= 0) std::fill(lat.begin(), lat.end(), NAN);  // not measurable with the game's own Reflex or frame generation
     // Scale: target in the middle, stretched for spikes up to 4x target.
     const double eff = session_->shared().status.effective_fps;
     double target = eff > 0 ? 1000.0 / eff : 0.0;
@@ -760,16 +768,11 @@ void App2::draw_toolbar(float x, float y, float w) {
     const float menu_w = std::min(400 * S(), ImGui::GetMainViewport()->Size.x - 48 * S());
     // Left: pacing mode and wait placement.
     if (p) {
-        static const ui::Option modes[] = {
-            {"Uncapped", "No limit. Cadence only measures."},
-            {"Precision", "A fixed frame rate on an exact time grid. Works everywhere."},
-            {"Refresh-aligned", "Experimental. Times each frame against the display's refresh. Needs a fixed refresh rate."},
-            {"VRR optimized", "Caps just below your G-SYNC or FreeSync ceiling, following the display."}};
         static const ui::Option places[] = {
             {"Front edge", "Waits right before Present. Steadiest output, input up to one frame old. Like RTSS front edge."},
             {"Predictive", "Front-edge steadiness with less latency: learns the game's CPU time and releases it just in time."},
             {"Back edge", "Waits after Present. Lowest latency, but output follows the game's own jitter."}};
-        int mode = static_cast<int>(p->pacer.mode), place = placement_to_ui(p->pacer.placement);
+        int place = placement_to_ui(p->pacer.placement);
         auto menu = [&](const char* pop, const char* label, int* v, const ui::Option* items, int n, const char* tip) {
             const ImVec2 at = ImGui::GetCursorScreenPos();
             const bool open = ImGui::IsPopupOpen(pop);
@@ -787,12 +790,21 @@ void App2::draw_toolbar(float x, float y, float w) {
             return ch;
         };
         ImGui::SetCursorPos(ImVec2(x - 12 * S(), y));
-        if (menu("mode", kModeNames[mode], &mode, modes, 4, "Pacing mode")) {
-            p->pacer.mode = static_cast<Mode>(mode);
-            fps_box_for_ = -2;
-            mark_dirty();
+        {
+            const ImVec2 at = ImGui::GetCursorScreenPos();
+            const bool open = ImGui::IsPopupOpen("type");
+            if (ui::MenuButton("##btype", kModeNames[static_cast<int>(p->pacer.mode)], open)) ImGui::OpenPopup("type");
+            if (!open) ui::Tip("Limiter type");
+            begin_menu_style();
+            ImGui::SetNextWindowPos(ImVec2(at.x, at.y - 8 * S()), 0, ImVec2(0, 1));
+            if (ImGui::BeginPopup("type")) {
+                ui::popup_glass();
+                if (type_options(*p, std::min(460 * S(), ImGui::GetMainViewport()->Size.x - 48 * S()))) { mark_dirty(); ImGui::CloseCurrentPopup(); }
+                ImGui::EndPopup();
+            }
+            end_menu_style();
         }
-        if (p->pacer.mode == Mode::Precision || p->pacer.mode == Mode::VrrOptimized) {
+        if (p->pacer.mode == Mode::Precision || p->pacer.mode == Mode::VrrOptimized || p->pacer.mode == Mode::Reflex) {
             ImGui::SameLine(0, 2 * S());
             if (menu("place", kPlacementNames[place], &place, places, 3, "Where the limiter waits")) {
                 p->pacer.placement = placement_from_ui(place);
@@ -912,10 +924,15 @@ void App2::draw_stats(float x, float y, float w, float h) {
         add("Asleep per frame \xC2\xB5s", fmt("%.0f", sum_.sleep_us_per_frame));
         add("Spin per frame \xC2\xB5s", fmt("%.0f", sum_.spin_us_per_frame));
         add("Spin CPU, one core", fmt("%.2f%%", sum_.spin_cpu_pct));
+        if (cfg.pacer.mode == Mode::Reflex || cfg.pacer.mode == Mode::FrameGen) {
+            const int fg = (st.api_flags >> proto::kApiFgShift) & 15;
+            add("Reflex", st.api_flags & proto::kApiReflexGame ? "game's own" : st.api_flags & proto::kApiReflexDriver ? "by Cadence" : "not used");
+            add("Frame generation", fg > 1 ? std::to_string(fg) + "x" : "off");
+        }
         add("Spin window \xC2\xB5s", fmt("%.0f", st.spin_margin_us));
         add("Timer overshoot \xC2\xB5s", fmt("%.0f", st.timer_peak_us));
         add("In Present ms", fmt("%.3f", sum_.present_ms_mean));
-        const bool pred = cfg.pacer.placement == Placement::Predictive && (cfg.pacer.mode == Mode::Precision || cfg.pacer.mode == Mode::VrrOptimized);
+        const bool pred = cfg.pacer.placement == Placement::Predictive && (cfg.pacer.mode == Mode::Precision || cfg.pacer.mode == Mode::VrrOptimized || cfg.pacer.mode == Mode::Reflex);
         add("Predicted CPU ms", pred ? fmt("%.2f", st.predicted_work_us / 1000.0) : "\xE2\x80\x93");
         if (cfg.pacer.mode == Mode::RefreshAligned) {
             add("Refresh lock", to_string(static_cast<RefreshState>(st.refresh_state)));

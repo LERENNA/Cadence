@@ -12,6 +12,8 @@ const char* to_string(Mode m) {
         case Mode::Precision: return "precision";
         case Mode::RefreshAligned: return "refresh";
         case Mode::VrrOptimized: return "vrr";
+        case Mode::FrameGen: return "framegen";
+        case Mode::Reflex: return "reflex";
     }
     return "?";
 }
@@ -48,6 +50,8 @@ std::optional<Mode> parse_mode(std::string_view s) {
     if (ieq(s, "precision")) return Mode::Precision;
     if (ieq(s, "refresh") || ieq(s, "refresh-aligned")) return Mode::RefreshAligned;
     if (ieq(s, "vrr")) return Mode::VrrOptimized;
+    if (ieq(s, "framegen")) return Mode::FrameGen;
+    if (ieq(s, "reflex")) return Mode::Reflex;
     return std::nullopt;
 }
 std::optional<Placement> parse_placement(std::string_view s) {

@@ -31,8 +31,10 @@
 - **Elevated games.** Cadence runs as a normal user. A game started "as administrator" cannot be
   opened, so Cadence refuses with that reason. Run both elevated if you must.
 - **Frame generation (DLSS-G, FSR 3 FG).** The hook sees the final output stream, so the cap applies
-  to output frames including generated ones. DLSS-G is detected and flagged. FSR 3 frame generation
-  is not reliably detectable.
+  to output frames including generated ones. The *Frame generation* limiter type handles this. The multiplier
+  comes from the NVIDIA driver; for FSR it may have to be set by hand. Not yet tested in a DLSS or FSR game.
+- **Reflex.** Without latency markers from the game, Reflex can only place its wait after Present. Whether the game has its
+  own Reflex is decided when settings are applied, so apply again after changing it in the game.
 - **Unloading.** The DLL pins itself and stays loaded until the game exits. Removing vtable hooks
   while another thread may be inside them is not safe. *Stop limiter* switches it to a pass-through
   (Mode Off).

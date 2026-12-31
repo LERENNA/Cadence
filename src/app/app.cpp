@@ -51,7 +51,7 @@ std::wstring file_dialog(HWND owner, bool save, const wchar_t* filter, const wch
     return ok ? std::wstring(buf) : std::wstring();
 }
 
-const char* kModeNames[] = {"Off - uncapped (baseline)", "Precision limiter", "Refresh-aligned (experimental)", "VRR optimized"};
+const char* kModeNames[] = {"Off - uncapped (baseline)", "Precision limiter", "Refresh-aligned (experimental)", "VRR optimized", "Frame generation", "Reflex"};
 
 }  // namespace
 

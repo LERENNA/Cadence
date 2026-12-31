@@ -83,12 +83,12 @@ This is an estimate, labelled as such. It is never presented as scanout control.
 - **VRR (G-SYNC/FreeSync):** below the ceiling the panel refreshes when a frame arrives; there
   is no refresh cycle to align to, so the right tool is a precise cap a few FPS below the
   ceiling. No public Windows API reports whether VRR is active; the app asks NVAPI
-  (`NvAPI_Disp_GetVRRInfo`) on NVIDIA GPUs and otherwise knows only the EDID range. It never
-  loads NVAPI inside the game.
+  (`NvAPI_Disp_GetVRRInfo`) on NVIDIA GPUs and otherwise knows only the EDID range. Inside
+  the game, NVAPI is only used by the Reflex and frame generation limiter types.
 - **Frame generation (DLSS-FG via Streamline, FSR3):** the hook sees the final output stream.
   The cap then applies to output frames. Detected by module name and reported.
-- **Reflex:** cannot be legitimately added to a game from outside. If a game has Reflex, Cadence
-  recommends enabling it and documents how the caps interact; it does not toggle it.
+- **Reflex:** NVIDIA's sleep functions can be called for any D3D11/12 device, so the *Reflex* limiter type
+  adds it, or works with the game's own (`src/hook/reflex.h`). Latency markers belong to the game and are not faked.
 - **Protected games:** kernel anti-cheat (EAC, BattlEye, Vanguard, FACEIT, ACE, …) forbids
   code injection; injecting risks bans. Cadence refuses while it is running (§4).
 

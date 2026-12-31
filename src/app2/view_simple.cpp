@@ -85,6 +85,8 @@ void App2::recommend(Profile& p) const {
 void App2::set_target(double fps, Mode mode) {
     Profile* p = selected();
     if (!p) return;
+    // Another rate, same limiter type: only VRR optimized and Precision swap, since the first has no free rate.
+    if (p->pacer.mode == Mode::Reflex || p->pacer.mode == Mode::FrameGen) mode = p->pacer.mode;
     if (fps <= 0) p->pacer.mode = Mode::Off;
     else {
         p->pacer.fps = std::clamp(fps, 1.0, 1000.0);
@@ -93,8 +95,28 @@ void App2::set_target(double fps, Mode mode) {
     }
     fps_box_ = fps <= 0 ? 0 : p->pacer.fps;
     fps_box_for_ = sel_;
-    resume_for_ = -2;
     changed();
+}
+
+bool App2::type_options(Profile& p, float width) {
+    static const Mode order[] = {Mode::VrrOptimized, Mode::Reflex, Mode::FrameGen, Mode::Precision, Mode::RefreshAligned, Mode::Off};
+    static const ui::Option items[] = {
+        {"VRR optimized", "Follows your G-SYNC or FreeSync display. Best for most games."},
+        {"Reflex", "Low input delay, with NVIDIA Reflex."},
+        {"Frame generation", "For DLSS or FSR frame generation. Limits the final rate."},
+        {"Precision", "A fixed rate on an exact time grid. Works everywhere."},
+        {"Refresh-aligned", "For displays without VRR. Experimental."},
+        {"Uncapped", "No limit. Cadence only measures."}};
+    int sel = 0;
+    for (int i = 0; i < 6; i++) if (order[i] == p.pacer.mode) sel = i;
+    if (!ui::Options("type", &sel, items, 6, width)) return false;
+    const Mode was = p.pacer.mode, now = order[sel];
+    // VRR optimized takes its rate from the display; the others start from that same rate.
+    if (was == Mode::VrrOptimized && now != Mode::Off) p.pacer.fps = std::round(p.effective_fps(display_hz()) * 100) / 100;
+    if (now == Mode::VrrOptimized) p.headroom = Headroom::Auto;
+    p.pacer.mode = now;
+    fps_box_for_ = -2;
+    return true;
 }
 
 void App2::changed() {
@@ -160,7 +182,7 @@ void App2::draw_simple() {
     const bool vrr_mode = p && p->pacer.mode == Mode::VrrOptimized;
     const double target = !p ? (opts.empty() ? 60.0 : opts[0].fps) : vrr_mode ? p->effective_fps(display_hz()) : fps_box_;
     if (!fps_editing_) std::snprintf(fps_text_, sizeof fps_text_, vrr_mode ? "%.2f" : "%.6g", target);
-    const float gap_total = by - (sy + 18 * S()) - (72 + 34 + 40) * S();  // spare height, shared out
+    const float gap_total = by - (sy + 18 * S()) - (72 + 34 + 40 + 30) * S();  // spare height, shared out
     const float ny = sy + 18 * S() + std::max(4 * S(), gap_total * 0.30f), nh = 72 * S(), pad = 12 * S();
     const float tw = std::max(ui::measure(ui::num_xl(), fps_text_).x, 30 * S()), uw = ui::measure(ui::small_(), "FPS").x;
     const float nx = x - 2 * S();
@@ -226,6 +248,18 @@ void App2::draw_simple() {
         case CapFit::Uncapped: why = "No limit. Cadence only measures."; break;
         case CapFit::Unknown: break;
     }
+    // What the running limiter really does, where that is worth knowing.
+    if (is_live && p) {
+        const int api = session_->shared().status.api_flags, fg = (api >> proto::kApiFgShift) & 15;
+        if (p->pacer.mode == Mode::FrameGen) {
+            why = fg > 1 ? "Game renders " + num(std::round(target / fg)) + ", shown as " + num(std::round(target)) : "Frame generation is off in the game";
+            more = fg > 1 ? "Cadence limits the final rate. Generated frames keep their own even spacing." : "Turn it on in the game's graphics settings. Until then this works like Precision.";
+        } else if (p->pacer.mode == Mode::Reflex && (api & (proto::kApiReflexGame | proto::kApiReflexDriver | proto::kApiReflexNone))) {
+            why = api & proto::kApiReflexGame ? "Using the game's own Reflex" : api & proto::kApiReflexDriver ? "Reflex added by Cadence" : "No Reflex here, using own timing";
+            more = api & proto::kApiReflexNone ? "NVIDIA Reflex needs an NVIDIA graphics card. Cadence keeps input delay low by itself instead."
+                                               : "Reflex keeps the frame queue empty, Cadence keeps the rate exact.";
+        }
+    }
     if (!why.empty()) {
         float tx = x + 2 * S();
         if (rec) { dl->AddCircleFilled(ImVec2(tx + 3 * S(), y + ui::small_()->FontSize * 0.5f), 3 * S(), col::accent); tx += 13 * S(); }
@@ -233,6 +267,24 @@ void App2::draw_simple() {
         ImGui::SetCursorPos(ImVec2(x, y - 2 * S()));
         ImGui::InvisibleButton("##why", ImVec2(tx - x + ww, ui::small_()->FontSize + 4 * S()));
         if (!more.empty()) ui::Tip(more.c_str());
+        y += 24 * S();
+    }
+    if (p) {  // limiter type
+        ImGui::SetCursorPos(ImVec2(x - 12 * S(), std::min(y, by - 40 * S())));
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        const bool open = ImGui::IsPopupOpen("type");
+        if (ui::MenuButton("##type", kModeNames[static_cast<int>(p->pacer.mode)], open)) ImGui::OpenPopup("type");
+        if (!open) ui::Tip("Limiter type");
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8 * S(), 8 * S()));
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
+        ImGui::SetNextWindowPos(ImVec2(at.x + 8 * S(), H - 10 * S()), 0, ImVec2(0, 1));
+        ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(FLT_MAX, H - 56 * S()));
+        if (ImGui::BeginPopup("type")) {
+            ui::popup_glass();
+            if (type_options(*p, std::min(440 * S(), W - 80 * S()))) { changed(); ImGui::CloseCurrentPopup(); }
+            ImGui::EndPopup();
+        }
+        ImGui::PopStyleVar(2);
     }
 
     // One button, always the next sensible step.
@@ -244,14 +296,15 @@ void App2::draw_simple() {
         if (ui::Button("##go", nullptr, "Choose a game", Kind::Primary, bs)) open_target_ = true;
     } else if (live()) {
         const bool on = session_->shared().status.effective_fps > 0 && p->pacer.mode != Mode::Off;
-        if (!on) { if (ui::Button("##go", nullptr, "Start", Kind::Primary, bs, fps_box_ > 0)) apply(); }
+        if (p->pacer.mode == Mode::Off) ui::Button("##go", nullptr, "Measuring only", Kind::Plain, bs, false);
+        else if (!on) { if (ui::Button("##go", nullptr, "Start", Kind::Primary, bs)) apply(); }
         else if (!applied()) { if (ui::Button("##go", nullptr, "Apply", Kind::Primary, bs)) apply(); }
         else if (ui::Button("##go", nullptr, "Stop", Kind::Plain, bs)) stop_limiter();
     } else if (session_) {
         if (ui::Button("##go", nullptr, "Switch to this game", Kind::Primary, bs, running)) { close_session(); apply(); }
         ui::Tip(running ? "Disconnects from the other game first. Its limit stays on." : "This game is not running.");
     } else if (running) {
-        if (ui::Button("##go", nullptr, "Start", Kind::Primary, bs) || enter) apply();
+        if (ui::Button("##go", nullptr, fps_box_ > 0 ? "Start" : "Measure", Kind::Primary, bs) || enter) apply();
     } else if (!p->path.empty()) {
         if (ui::Button("##go", icon::play, "Launch game", Kind::Primary, bs)) launch_selected();
     } else if (p->auto_attach) {
@@ -287,6 +340,7 @@ void App2::draw_simple() {
         cx += vw + g;
     }
     auto toggle_chip = [&](const char* id, const char* title, bool* val, float w, const char* tip) {
+        const Profile* p = val ? selected() : nullptr;  // null value: shown, but not available
         chip(w);
         ImGui::SetCursorPos(ImVec2(cx, by));
         ImGui::BeginDisabled(!p);
@@ -306,7 +360,9 @@ void App2::draw_simple() {
         cx += w + g;
         return hit && p;
     };
-    if (dc.vrr && toggle_chip("steady", "Less flicker", p ? &p->steady : nullptr, cw,
+    // Not with frame generation (the driver holds the rate there) and not without a rate to lower.
+    const bool steady_ok = p && (p->pacer.mode == Mode::VrrOptimized || p->pacer.mode == Mode::Precision || p->pacer.mode == Mode::Reflex);
+    if (dc.vrr && toggle_chip("steady", "Less flicker", steady_ok ? &p->steady : nullptr, cw,
                               "Reduces VRR flicker. OLED screens shift slightly in brightness when their refresh rate swings. When a game cannot "
                               "hold the target, Cadence lowers the limit to a rate it can hold, and raises it again when there is room. "
                               "Flicker in loading screens and menus can remain."))

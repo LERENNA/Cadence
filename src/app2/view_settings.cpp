@@ -95,16 +95,10 @@ void App2::settings_pacing(Profile& p) {
     ui::text_fit(ImGui::GetCursorScreenPos(), w, ui::title(), col::text, display_name(p).c_str());
     ImGui::Dummy(ImVec2(w, ui::title()->FontSize - 4 * S()));
 
-    ui::Heading("Mode");
-    static const ui::Option modes[] = {
-        {"Uncapped", "No limit. Cadence only measures."},
-        {"Precision", "A fixed frame rate on an exact time grid. Works everywhere."},
-        {"Refresh-aligned", "Experimental. Each frame is presented a set time before a measured refresh of the display. Needs a fixed refresh rate."},
-        {"VRR optimized", "The precision limiter, capped just below the G-SYNC or FreeSync ceiling of the game's display."}};
-    int mode = static_cast<int>(p.pacer.mode);
-    if (ui::Options("mode", &mode, modes, 4, w)) { p.pacer.mode = static_cast<Mode>(mode); fps_box_for_ = -2; ch = true; }
+    ui::Heading("Limiter type");
+    ch |= type_options(p, w);
 
-    if (p.pacer.mode == Mode::Precision || p.pacer.mode == Mode::RefreshAligned) {
+    if (p.pacer.mode != Mode::Off && p.pacer.mode != Mode::VrrOptimized) {
         char d[96];
         std::snprintf(d, sizeof d, "%.3f ms per frame. The same value as on the main view.", 1000.0 / std::max(1.0, p.pacer.fps));
         ui::Row("Target frame rate", d, 150 * S(), [&] {
@@ -127,6 +121,21 @@ void App2::settings_pacing(Profile& p) {
         ImGui::Dummy(ImVec2(0, 6 * S()));
         ui::Note(0, "For G-SYNC or FreeSync: driver V-Sync on, in-game V-Sync off, no other frame cap, Reflex on if the game has it. Cadence changes none of these for you.");
     }
+    if (p.pacer.mode == Mode::Reflex) {
+        ui::Row("Boost", "Keeps the graphics card at high clocks even when it has little to do. Slightly lower input delay, more power.", 40 * S(),
+                [&] { ch |= ui::Toggle("boost", &p.reflex_boost); }, 22 * S());
+        ImGui::Dummy(ImVec2(0, 6 * S()));
+        ui::Note(0, "If the game has Reflex, turn it on there: Cadence then works with it. If not, Cadence adds it. NVIDIA graphics cards only; elsewhere Cadence uses its own low-delay timing. After changing Reflex in the game, press Apply again.");
+    }
+    if (p.pacer.mode == Mode::FrameGen) {
+        ui::Row("Multiplier", "Automatic asks the NVIDIA driver. Set it yourself if the game uses another kind of frame generation.", 290 * S(), [&] {
+            static const char* items[] = {"Automatic", "2x", "3x", "4x"};
+            int m = p.fg_multiplier >= 2 && p.fg_multiplier <= 4 ? p.fg_multiplier - 1 : 0;
+            if (ui::Segmented("fgm", &m, items, 4, 290 * S())) { p.fg_multiplier = m ? m + 1 : 0; ch = true; }
+        }, 34 * S());
+        ImGui::Dummy(ImVec2(0, 6 * S()));
+        ui::Note(0, "The target is the final rate, generated frames included. With DLSS, Cadence limits the rendered frames through the game's Reflex, so keep Reflex on in the game.");
+    }
     if (p.pacer.mode == Mode::RefreshAligned) {
         const double hz = display_hz();
         char d[200];
@@ -143,7 +152,7 @@ void App2::settings_pacing(Profile& p) {
         ImGui::Dummy(ImVec2(0, 6 * S()));
         ui::Note(1, "Needs a fixed refresh rate. With VRR active, Cadence falls back to the precision limiter.");
     }
-    if (p.pacer.mode == Mode::Precision || p.pacer.mode == Mode::VrrOptimized) {
+    if (p.pacer.mode == Mode::Precision || p.pacer.mode == Mode::VrrOptimized || p.pacer.mode == Mode::Reflex) {
         ui::Row("Reduce VRR flicker", "When the game cannot hold the target, lowers the limit to a rate it can hold, so the refresh rate stops swinging. Raises it again when there is room.",
                 40 * S(), [&] { ch |= ui::Toggle("steady", &p.steady); }, 22 * S());
         ui::Heading("Wait placement", "Where the limiter holds the game back.");
@@ -243,7 +252,7 @@ void App2::settings_library() {
         const bool asking = confirm_remove_ == i;
         const float del_w = asking ? 84 * S() : 36 * S();
         std::string right = mode_label(pr);
-        if (pr.pacer.mode == Mode::Precision || pr.pacer.mode == Mode::RefreshAligned) {
+        if (pr.pacer.mode != Mode::Off && pr.pacer.mode != Mode::VrrOptimized) {
             char b[32];
             std::snprintf(b, sizeof b, "%g FPS, ", pr.pacer.fps);
             right = b + right;

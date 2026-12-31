@@ -13,6 +13,8 @@ Modes ([details](docs/MODES.md)):
 | **Precision** - back edge | Frame *starts* on the grid. Lowest latency; Present timing follows the game's CPU jitter. |
 | **Refresh-aligned** (experimental) | Presents placed a set time before a measured vblank. For fixed-refresh displays (Scanline-Sync-like). |
 | **VRR optimized** | Precision limiter capped below the VRR ceiling (`Hz - Hz²/3600` or N FPS headroom). |
+| **Reflex** | Precision limiter plus NVIDIA Reflex: fresher input when the graphics card is busy. Uses the game's Reflex or adds it. |
+| **Frame generation** | Limits the final rate; with DLSS the rendered frames are limited and generated ones left evenly spaced. |
 | **Off** | Uncapped, telemetry only (benchmark baseline). |
 
 ## The app
@@ -138,5 +140,5 @@ DLL), `src/app2` (app), `src/app` (classic app), `src/cli`, `src/probe`, `src/rt
 | Refresh-aligned shows "unstable" | VRR is active. Use *VRR optimized*, or disable VRR for that game. |
 | Display line jumps between 0 and high values | VRR is on. Windows reports display times on a fixed refresh grid, so this line is not usable then. |
 | Display column shows "-" | Windows gives no frame statistics for this swap chain (common when windowed). Use the benchmark for display timing. |
-| Stutter with frame generation | The cap applies to generated frames too. Cap at 2× your intended base rate, or use the game's limiter. |
+| Stutter with frame generation | Pick the limiter type *Frame generation*, and keep Reflex on in the game. |
 | Two limiters active | Disable in-game caps, RTSS and framepacer for that game. |

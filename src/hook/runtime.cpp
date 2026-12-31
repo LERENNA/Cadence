@@ -78,6 +78,12 @@ void Runtime::inspect(IDXGISwapChain* sc) {
         }
     }
     d3d11_ = (api & proto::kApiD3D11) != 0;
+    {
+        ComPtr<IUnknown> dev;
+        if (FAILED(sc->GetDevice(__uuidof(ID3D12Device), reinterpret_cast<void**>(dev.put())))) sc->GetDevice(__uuidof(ID3D11Device), reinterpret_cast<void**>(dev.put()));
+        reflex_.set_device(dev.p);
+        reflex_set_ = false;
+    }
     if (GetModuleHandleW(L"sl.dlss_g.dll") || GetModuleHandleW(L"nvngx_dlssg.dll")) api |= proto::kApiFrameGen;
     st.api_flags = api;
     frame_stats_ok_ = false;
@@ -122,14 +128,105 @@ void Runtime::reconfigure(IDXGISwapChain* sc) {
     double fps = prof_.effective_fps(hz);
     if (prof_.pacer.mode == Mode::RefreshAligned) fps = prof_.pacer.fps;  // pacer snaps to Hz/N
     clock_.configure(prof_.wait, fps > 0 ? clock_.freq() / fps : 0.0);
-    pacer_.configure(prof_.pacer, fps);
+    target_fps_ = fps;
+    begin_control();
     cal_.configure(prof_.pacer.sync_offset_us);
-    const bool steady = prof_.steady && fps > 0 && prof_.pacer.mode != Mode::RefreshAligned;
+    const bool steady = prof_.steady && fps > 0 && prof_.pacer.mode != Mode::RefreshAligned && prof_.pacer.mode != Mode::FrameGen;
     steady_.configure(steady ? fps : 0.0, vrr_min_hz_.load());
     last_start_ = 0;
     if (mode_shared_.exchange(static_cast<int32_t>(prof_.pacer.mode)) != static_cast<int32_t>(prof_.pacer.mode))
         SetEvent(wake_.get());  // start/stop the vblank monitor now, not at the next 1 s tick
     if (sc) apply_frame_latency(sc);
+}
+
+// Reflex empties the render queue; the rate stays with the pacer, whose clock is far more even than
+// the driver's (measured on an RTX 4090, target 138.23: driver interval 133 fps, SD 1.7 ms).
+// Exception: with frame generation the driver's interval limits the *rendered* frames, and the
+// generated ones are left alone, because holding presents back works against the generator's own spacing.
+void Runtime::begin_control() {
+    const Mode mode = prof_.pacer.mode;
+    control_ = Control::Own;
+    multiplier_ = 1;
+    reflex_failed_ = false;
+    checks_over_ = check_frames_ = 0;
+    check_since_ = 0;
+    // Whether the game calls Reflex itself only shows once we have stopped doing so for a while.
+    probe_ = mode == Mode::Reflex || mode == Mode::FrameGen ? 40 : 0;
+    if (reflex_set_) {  // hand the driver back as we found it
+        reflex_.set_mode(reflex_game_, false, 0, reflex_game_);
+        reflex_set_ = false;
+    }
+    configure_pacer();
+}
+
+void Runtime::configure_pacer() {
+    PacerConfig pc = prof_.pacer;
+    if (pc.mode == Mode::Reflex) pc.mode = Mode::Precision;
+    if (pc.mode == Mode::FrameGen) {
+        pc.mode = Mode::Precision;
+        // A wait after Present would stall the frame generator's own thread.
+        if (multiplier_ > 1) pc.placement = Placement::FrontEdge;
+    }
+    pacer_.configure(pc, target_fps_);
+}
+
+void Runtime::set_rate(double fps) {
+    if (fps <= 0) return;
+    if (control_ != Control::Own) {
+        const bool rendered = multiplier_ > 1;
+        const uint32_t us = rendered ? static_cast<uint32_t>(1e6 * multiplier_ / fps + 0.5) : 0;
+        reflex_set_ = reflex_.set_mode(true, prof_.reflex_boost, us, control_ == Control::GameReflex) || reflex_set_;
+    }
+    pacer_.set_fps(fps);
+    clock_.configure(prof_.wait, clock_.freq() / fps);
+}
+
+// Every 32 presents while the Reflex or frame generation type is selected.
+void Runtime::update_control() {
+    if (probe_ > 0) return;
+    const Mode mode = prof_.pacer.mode;
+    const Reflex::Status s = reflex_.status();
+    if (control_ == Control::Own) reflex_game_ = s.ok && s.sleep_called;
+
+    int n = 1;
+    if (mode == Mode::FrameGen) {
+        n = s.fg_multiplier > 1 ? s.fg_multiplier : prof_.fg_multiplier;
+        // FSR 3 has no driver report; two is the ratio it offers.
+        if (n < 2 && (GetModuleHandleW(L"amd_fidelityfx_framegeneration_dx12.dll") || GetModuleHandleW(L"ffx_frameinterpolation_x64.dll"))) n = 2;
+        n = std::clamp(n, 1, 6);
+    }
+    Control want = Control::Own;
+    if (s.ok && !reflex_failed_) {
+        if (mode == Mode::Reflex) want = reflex_game_ ? Control::GameReflex : Control::Driver;
+        else if (n > 1 && reflex_game_) want = Control::GameReflex;
+    }
+    if (want != control_ || n != multiplier_) {
+        if (reflex_set_ && want == Control::Own) {
+            reflex_.set_mode(reflex_game_, false, 0, reflex_game_);
+            reflex_set_ = false;
+        }
+        control_ = want;
+        multiplier_ = n;
+        check_since_ = 0;
+        checks_over_ = 0;
+        configure_pacer();
+        set_rate(target_fps_);
+        return;
+    }
+    if (control_ == Control::Own) return;
+    // Games may set their own sleep mode at any time, so ours is repeated.
+    set_rate(steady_.target() > 0 ? steady_.fps() : target_fps_);
+    if (multiplier_ < 2) return;
+    // Here the driver alone holds the rate. If it runs away, the game keeps overriding it.
+    const Ticks now = clock_.now();
+    if (check_since_) {
+        const double t = static_cast<double>(now - check_since_) / clock_.freq();
+        if (t < 1.0) return;
+        checks_over_ = check_frames_ / t > target_fps_ * 1.04 ? checks_over_ + 1 : 0;
+        if (checks_over_ >= 3) reflex_failed_ = true;
+    }
+    check_since_ = now;
+    check_frames_ = 0;
 }
 
 void Runtime::apply_config_if_changed(IDXGISwapChain* sc, bool force) {
@@ -197,7 +294,13 @@ void Runtime::publish_status(const FrameTiming& ft) {
     st.sync_offset_us = pacer_.sync_offset_us();
     st.refresh_hz_nominal = refresh_hz_.load();
     int32_t api = st.api_flags;
-    st.api_flags = frame_stats_ok_ ? (api | proto::kApiFrameStats) : (api & ~proto::kApiFrameStats);
+    api = frame_stats_ok_ ? (api | proto::kApiFrameStats) : (api & ~proto::kApiFrameStats);
+    api &= ~(proto::kApiReflexDriver | proto::kApiReflexGame | proto::kApiReflexNone | (15 << proto::kApiFgShift));
+    if (control_ == Control::Driver) api |= proto::kApiReflexDriver;
+    if (control_ == Control::GameReflex) api |= proto::kApiReflexGame;
+    if (prof_.pacer.mode == Mode::Reflex && control_ == Control::Own && !probe_) api |= proto::kApiReflexNone;
+    if (multiplier_ > 1) api |= multiplier_ << proto::kApiFgShift;
+    st.api_flags = api;
     (void)ft;
 }
 
@@ -223,7 +326,14 @@ HRESULT Runtime::on_present(IDXGISwapChain* sc, UINT sync_interval, UINT flags, 
         pe = &est;
     }
     FrameTiming ft;
-    pacer_.before_present(ft, pe);
+    if (prof_.pacer.mode == Mode::Reflex || prof_.pacer.mode == Mode::FrameGen) {
+        if (probe_ > 0) probe_--;
+        if (probe_ == 0 && (s.status.presents & 31) == 0) update_control();
+        check_frames_++;
+    }
+    const bool own = !(control_ == Control::GameReflex && multiplier_ > 1);
+    if (own) pacer_.before_present(ft, pe);
+    else ft.flags |= kFramePaced;
 
     proto::FrameRecord rec = {};
     rec.scanline = -1;
@@ -244,7 +354,12 @@ HRESULT Runtime::on_present(IDXGISwapChain* sc, UINT sync_interval, UINT flags, 
     const Ticks start = clock_.now();
     HRESULT hr = real();
     const Ticks end = clock_.now();
-    pacer_.after_present(ft);
+    if (control_ == Control::Driver) {  // first let the queue drain, then wait for the frame's turn
+        const Ticks t0 = clock_.now();
+        if (!reflex_.sleep()) reflex_failed_ = true;
+        ft.post.slept += clock_.now() - t0;
+    }
+    if (own) pacer_.after_present(ft);
     const Ticks release = clock_.now();
 
     UINT pid = 0;
@@ -266,14 +381,14 @@ HRESULT Runtime::on_present(IDXGISwapChain* sc, UINT sync_interval, UINT flags, 
     rec.flags |= static_cast<uint16_t>(ft.flags & 0xFF);
     if (flags & DXGI_PRESENT_ALLOW_TEARING) rec.flags |= proto::kRecTearing;
 
-    if (steady_.target() > 0) {
+    // The game's own Reflex sleeps where it cannot be measured from here, so no steady cap there.
+    if (steady_.target() > 0 && control_ != Control::GameReflex) {
         if (last_start_) {
             const double f = clock_.freq();
             // What the frame cost the game: its own work plus time blocked inside Present.
             const double busy = static_cast<double>((call - last_release_) + (last_end_ - last_start_)) / f;
             if (steady_.on_frame(static_cast<double>(start - last_start_) / f, busy)) {
-                pacer_.set_fps(steady_.fps());
-                clock_.configure(prof_.wait, f / steady_.fps());
+                set_rate(steady_.fps());
             }
         }
         last_start_ = start;

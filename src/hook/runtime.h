@@ -13,6 +13,7 @@
 #include "win/display.h"
 #include "win/shm.h"
 #include "win/waiter.h"
+#include "reflex.h"
 
 namespace cadence::hook {
 
@@ -47,6 +48,11 @@ private:
     void apply_config_if_changed(IDXGISwapChain* sc, bool force);
     void reconfigure(IDXGISwapChain* sc);
     void apply_frame_latency(IDXGISwapChain* sc);
+    // Limiter types that involve the driver (Reflex, frame generation).
+    void begin_control();
+    void configure_pacer();
+    void update_control();
+    void set_rate(double fps);
     void sample_display_feedback(IDXGISwapChain* sc, uint32_t present_id, proto::FrameRecord& rec);
     void publish_status(const FrameTiming& ft);
     RefreshEstimate vblank_estimate();
@@ -57,6 +63,21 @@ private:
     Pacer pacer_{clock_};
     OffsetCalibrator cal_;
     SteadyCap steady_;
+    // Who limits this frame.
+    enum class Control {
+        Own,         // the pacer, every present
+        Driver,      // the pacer, plus Reflex called here after Present
+        GameReflex,  // the pacer plus the game's own Reflex; with frame generation only the latter, with our interval
+    };
+    Reflex reflex_;
+    Control control_ = Control::Own;
+    bool reflex_set_ = false, reflex_game_ = false;  // our sleep mode is active / the game had Reflex before
+    bool reflex_failed_ = false;                     // it did not hold the rate: own timing for this configuration
+    int probe_ = 0;                                  // frames left before deciding who calls Reflex
+    int multiplier_ = 1;
+    double target_fps_ = 0;
+    Ticks check_since_ = 0;
+    int check_frames_ = 0, checks_over_ = 0;
     Ticks last_start_ = 0, last_end_ = 0, last_release_ = 0;
     std::mutex vb_mu_;  // guards vblank_ (swapped by maintain(), read by the present path)
     std::unique_ptr<win::VBlankMonitor> vblank_;

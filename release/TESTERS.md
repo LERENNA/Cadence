@@ -1,7 +1,11 @@
-# Cadence 3.1.0 - tester guide
+# Cadence 3.2.0 - tester guide
 
 Thanks for testing! Cadence is a frame limiter for Windows that focuses on **even frame pacing**
 (consistent frametimes) rather than maximum FPS, like RTSS or framepacer. This is a test build.
+
+**New in 3.2.0:**
+- **Limiter types**, under the suggested frame rates: *VRR optimized*, *Reflex*, *Frame generation*, *Precision*,
+  *Refresh-aligned* and *Uncapped*. Use *Frame generation* whenever DLSS or FSR frame generation is on in the game.
 
 **New in 3.1.0:**
 - **New look:** a compact 16:9 window made of glass, in light and dark. The sun/moon button switches; *Settings →
@@ -74,6 +78,8 @@ With G-SYNC / FreeSync: driver V-Sync **on**, in-game V-Sync **off**.
 Things that help most:
 - Does it attach and limit your games? Which ones fail (game name and DirectX version)?
 - Does the game feel smoother than with your usual limiter (RTSS, framepacer, in-game cap)?
+- With frame generation on: is *Frame generation* smoother than *VRR optimized*? Does Cadence show the right multiplier?
+- With *Reflex*: does aiming feel more direct in heavy scenes?
 - Does the VRR light match what your monitor shows (its own FPS / refresh counter)?
 - On an OLED: is there less flicker with *Less flicker* on?
 - Crashes, stutters, or anything odd in Cadence or the game.

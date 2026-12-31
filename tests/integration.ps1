@@ -53,6 +53,11 @@ Run-Case 'baseline-sleep' @('--mode', 'precision', '--placement', 'front', '--wa
 Run-Case 'vrr'        @('--mode', 'vrr', '--placement', 'predictive', '--headroom', 'auto') '' { param($t, $s) $s -match 'applied (\d+)' -and [double]$Matches[1] -gt 0 }
 # A game that needs 22 ms per frame under a 60 FPS cap: the cap must drop to a rate it can hold.
 Run-Case 'steady'     @('--mode', 'precision', '--placement', 'predictive', '--steady', '--fps', 60) '--cpu-ms 22 --jitter-ms 2' { param($t, $s) $s -match 'applied ([\d.]+)' -and [double]$Matches[1] -gt 35 -and [double]$Matches[1] -lt 46 }
+# Limiter types that use the graphics driver. Without an NVIDIA card they run on Cadence's own timing.
+Run-Case 'reflex'     @('--mode', 'reflex', '--fps', $Fps) '' $near
+Run-Case 'reflex-game' @('--mode', 'reflex', '--fps', $Fps) '--reflex' { param($t, $s) [math]::Abs((Avg $t) - $Fps) -lt 0.5 }
+Run-Case 'framegen'   @('--mode', 'framegen', '--fg', '2', '--fps', 120) '--fakegen 2' { param($t, $s) [math]::Abs((Avg $t) - 120) -lt 0.6 -and $s -match 'frame generation: 2x' }
+Run-Case 'framegen-reflex' @('--mode', 'framegen', '--fg', '2', '--fps', 120) '--fakegen 2 --reflex --jitter-ms 0 --spike-ms 0' { param($t, $s) [math]::Abs((Avg $t) - 120) -lt 1 }
 Run-Case 'refresh'    @('--mode', 'refresh', '--fps', $Fps) '' { param($t, $s) $s -match 'refresh model: (locked|learning|unstable)' }
 Run-Case 'd3d12-front' @('--mode', 'precision', '--placement', 'front', '--fps', $Fps) '--d3d12' $near
 

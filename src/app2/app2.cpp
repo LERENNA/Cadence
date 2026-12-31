@@ -65,14 +65,14 @@ std::wstring file_dialog(HWND owner, bool save, const wchar_t* filter, const wch
     return ok ? std::wstring(buf) : std::wstring();
 }
 
-const char* const kModeNames[4] = {"Uncapped", "Precision", "Refresh-aligned", "VRR optimized"};
+const char* const kModeNames[6] = {"Uncapped", "Precision", "Refresh-aligned", "VRR optimized", "Frame generation", "Reflex"};
 const char* const kPlacementNames[3] = {"Front edge", "Predictive", "Back edge"};
 Placement placement_from_ui(int i) { return i == 0 ? Placement::FrontEdge : i == 1 ? Placement::Predictive : Placement::BackEdge; }
 int placement_to_ui(Placement p) { return p == Placement::FrontEdge ? 0 : p == Placement::Predictive ? 1 : 2; }
 
 std::string mode_label(const Profile& p) {
     std::string s = kModeNames[static_cast<int>(p.pacer.mode)];
-    if (p.pacer.mode == Mode::Precision || p.pacer.mode == Mode::VrrOptimized)
+    if (p.pacer.mode == Mode::Precision || p.pacer.mode == Mode::VrrOptimized || p.pacer.mode == Mode::Reflex)
         s += std::string(", ") + (p.pacer.placement == Placement::FrontEdge ? "front edge" : p.pacer.placement == Placement::Predictive ? "predictive" : "back edge");
     return s;
 }
@@ -304,9 +304,6 @@ bool App2::applied() const {
 void App2::apply(bool quiet) {
     Profile* p = selected();
     if (!p) { notify("Choose a game first", 1); return; }
-    // Starting again after Stop, with the number untouched: back to the mode it had.
-    if (p->pacer.mode == Mode::Off && resume_for_ == sel_ && std::fabs(fps_box_ - resume_fps_) < 1e-6) p->pacer.mode = resume_mode_;
-    resume_for_ = -2;
     // FPS box: 0 = uncapped (like framepacer); any other value runs the limiter.
     if (p->pacer.mode != Mode::VrrOptimized) {
         if (fps_box_ <= 0.0) p->pacer.mode = Mode::Off;
@@ -336,8 +333,7 @@ void App2::apply(bool quiet) {
 void App2::sync_fps_box() {
     if (fps_box_for_ == sel_) return;
     const Profile* p = selected();
-    // The simple view has a Start button, so a stopped game still shows the rate it would get.
-    fps_box_ = p ? (p->pacer.mode == Mode::Off && cfg_.advanced ? 0.0 : p->pacer.fps) : 60.0;
+    fps_box_ = p ? (p->pacer.mode == Mode::Off ? 0.0 : p->pacer.fps) : 60.0;
     fps_box_for_ = sel_;
 }
 
@@ -420,20 +416,14 @@ void App2::launch_selected() {
     start_launch(*p);
 }
 
+// Pauses the limit in the running game. The profile keeps its type and rate, so Start resumes it.
 void App2::stop_limiter() {
     if (!session_) return;
     Profile off = win::from_wire(session_->shared().config);
-    resume_mode_ = off.pacer.mode;
-    if (resume_mode_ == Mode::VrrOptimized) off.pacer.fps = std::round(off.effective_fps(display_hz()) * 100) / 100;
-    resume_fps_ = off.pacer.fps;
-    resume_for_ = sel_;
     off.pacer.mode = Mode::Off;
     win::publish_config(session_->shared(), win::to_wire(off));
     session_->reset_stats();
-    // The FPS box keeps the last target, so Apply resumes with one click.
-    fps_box_ = off.pacer.fps;
-    fps_box_for_ = sel_;
-    if (Profile* p = selected(); p && session_matches(*p)) { p->pacer.mode = Mode::Off; p->pacer.fps = off.pacer.fps; save_profiles_now(); }
+    fps_box_for_ = -2;
     notify("Limiter off. Cadence keeps measuring.");
 }
 

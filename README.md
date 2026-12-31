@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+  <img src="assets/logo-light.svg" alt="Cadence logo" width="96" height="96">
+</picture>
+
 # Cadence - frame pacing for Windows games
 
 Cadence is a frame limiter built for **even frametimes**, not maximum FPS. It loads into a D3D10/11/12 game (only when

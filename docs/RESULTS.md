@@ -1,6 +1,8 @@
 # Benchmark results
 
-Raw data, per-run CSVs and the full tables: [`results/full-20261018-1208/`](../results/full-20261018-1208/)
+The `results/` folders named here hold the raw data and are not part of this repository.
+
+Raw data, per-run CSVs and the full tables: `results/full-20261018-1208/`
 (`summary.md`, `summary.csv`, `conditions.json`, and `probe_*`, `pm_*`, `cadence_*` per run).
 
 ## Test conditions
@@ -50,7 +52,7 @@ capture: 3 repeats per rate, all 36 runs validated at their target FPS. The RTSS
 
 ### Interleaved A/B: RTSS front edge vs Cadence front edge variants
 
-Data: [`results/ab-20261018-1323/`](../results/ab-20261018-1323/). Six variants ran interleaved,
+Data: `results/ab-20261018-1323/`. Six variants ran interleaved,
 with the order rotated every repeat, in one 14-minute session at 30 and 60 FPS, 3 repeats each. RTSS
 stayed loaded in every run (limit 0 for the Cadence runs), so all runs had the same hooks present.
 All 36 runs were validated at their target.
@@ -158,7 +160,7 @@ are very stable.
 
 ## 3. Earlier application-side runs (windowed, DWM-composed)
 
-[`results/appside-20261018-0058/`](../results/appside-20261018-0058/) is from a pre-final build.
+`results/appside-20261018-0058/` is from a pre-final build.
 Its predictive release wait was still a precise spin: same Present precision, about 2× the CPU cost.
 It shows the same Present-side pattern in a 1280×720 window. A 3-repeat re-run on the final build
 was stopped at 31/93 runs (`appside-final-20261018-0127`, partial). It is superseded by the

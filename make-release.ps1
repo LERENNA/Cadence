@@ -27,7 +27,7 @@ $files = @(
     @("$b64\cadence.exe", 'cadence.exe'), @("$b64\cadence-classic.exe", 'cadence-classic.exe'), @("$b64\cadencectl.exe", 'cadencectl.exe'),
     @("$b64\cadence64.dll", 'cadence64.dll'), @("$b32\cadence32.dll", 'cadence32.dll'),
     @("$b32\cadence-inject32.exe", 'cadence-inject32.exe'),
-    @("$Root\release\TESTERS.md", 'TESTERS.md'), @("$Root\release\THIRD-PARTY-NOTICES.txt", 'THIRD-PARTY-NOTICES.txt'),
+    @("$Root\LICENSE", 'LICENSE.txt'), @("$Root\release\TESTERS.md", 'TESTERS.md'), @("$Root\release\THIRD-PARTY-NOTICES.txt", 'THIRD-PARTY-NOTICES.txt'),
     @("$Root\docs\MODES.md", 'docs\MODES.md'), @("$Root\docs\LIMITATIONS.md", 'docs\LIMITATIONS.md')
 )
 foreach ($f in $files) {

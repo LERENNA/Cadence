@@ -129,7 +129,7 @@ powershell -ExecutionPolicy Bypass -File make-release.ps1     # tester zip + SHA
 ```
 
 The tester zip contains both apps, the DLLs, `TESTERS.md` (install, SmartScreen/antivirus notes,
-what to report) and `THIRD-PARTY-NOTICES.txt` (Dear ImGui's MIT license, required when
+what to report) and `THIRD-PARTY-NOTICES.txt` (licenses of Dear ImGui, Inter and NVAPI, required when
 redistributing). It leaves out the benchmark tools.
 
 Layout: `src/core` (platform-independent engine), `src/win` (Windows layer), `src/hook` (in-game
@@ -150,3 +150,12 @@ DLL), `src/app2` (app), `src/app` (classic app), `src/cli`, `src/probe`, `src/rt
 | Display column shows "-" | Windows gives no frame statistics for this swap chain (common when windowed). Use the benchmark for display timing. |
 | Stutter with frame generation | Pick the limiter type *Frame generation*, and keep Reflex on in the game. |
 | Two limiters active | Disable in-game caps, RTSS and framepacer for that game. |
+
+## License
+
+Cadence is released under the [MIT License](LICENSE). It includes third-party work under its own licenses: see
+[THIRD-PARTY-NOTICES.txt](release/THIRD-PARTY-NOTICES.txt).
+
+The program files are not code-signed, so Windows SmartScreen may warn when you first start a downloaded copy.
+
+Cadence is an independent project, not affiliated with or endorsed by NVIDIA, Valve or the makers of RTSS and framepacer.

@@ -1,4 +1,5 @@
 #include "anticheat.h"
+#include <algorithm>
 #include <string_view>
 
 namespace cadence {
@@ -106,22 +107,26 @@ ScanVerdict scan_for_anticheat(const ScanInput& in) {
     for (const auto& m : in.modules) if (match(lower(m), mb, me, why)) return running(why, exe);
     if (match(lower(in.parent_name), mb, me, why)) return running(why, exe);
 
-    std::string installed;
-    for (const auto& e : in.dir_entries) if (match(lower(e), mb, me, why)) { installed = why; break; }
+    std::vector<std::string> installed;  // a game can ship more than one
+    for (const auto& e : in.dir_entries)
+        if (match(lower(e), mb, me, why) && std::find(installed.begin(), installed.end(), why) == installed.end()) installed.push_back(why);
     // Anti-cheat that protects from outside the game: its service, or BattlEye's "<game>_BE.exe".
     const std::string stem = exe.substr(0, exe.rfind('.'));
+    bool other = false;
     for (const auto& p : in.processes) {
         const std::string n = lower(p);
         if (!stem.empty() && n == stem + "_be.exe") return running("BattlEye", exe);
-        if (!installed.empty() && match(n, mb, me, why) && why == installed) return running(installed, exe);
+        if (!match(n, mb, me, why)) continue;
+        if (std::find(installed.begin(), installed.end(), why) != installed.end()) return running(why, exe);
+        other = true;
     }
     if (in.unreadable) {
-        if (!installed.empty()) return running(installed, exe);
+        if (!installed.empty()) return running(installed.front(), exe);
         return {AntiCheat::Active, "", "Windows does not let Cadence look at this program. It is protected, or it runs as administrator."};
     }
     if (!installed.empty())
-        return {AntiCheat::Installed, installed, installed + " is installed with this game, but it is not running."};
-    return {};
+        return {AntiCheat::Installed, installed.front(), installed.front() + " is installed with this game, but it is not running.", other};
+    return {AntiCheat::None, "", "", other};
 }
 
 }  // namespace cadence

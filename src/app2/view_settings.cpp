@@ -283,7 +283,8 @@ void App2::settings_display() {
         int len = std::snprintf(b, sizeof b, "%s, %dx%d%s", dev.c_str(), d.width, d.height, d.primary ? ", primary" : "");
         if (d.vrr.valid()) std::snprintf(b + len, sizeof b - len, ", VRR %.0f\xE2\x80\x93%.0f Hz", d.vrr.min_hz, d.vrr.max_hz);
         char hz[32];
-        std::snprintf(hz, sizeof hz, "%.3f Hz", d.refresh_hz);
+        if (d.refresh_hz > 0) std::snprintf(hz, sizeof hz, "%.3f Hz", d.refresh_hz);
+        else std::snprintf(hz, sizeof hz, "Unknown");
         const float hw = ui::measure(ui::num_m(), hz).x;
         ImGui::PushID(b);
         ui::Row(a, b, hw, [&] { ui::text_at(ImGui::GetCursorScreenPos(), ui::num_m(), col::text, hz); }, ui::num_m()->FontSize);

@@ -21,8 +21,9 @@ static std::wstring g_profiles_override;
 void set_profiles_path_override(const std::wstring& path) { g_profiles_override = path; }
 std::wstring profiles_path() { return g_profiles_override.empty() ? app_data_dir() + L"\\profiles.ini" : g_profiles_override; }
 
-std::optional<std::string> read_text_file(const std::wstring& path) {
-    UniqueHandle f(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr));
+std::optional<std::string> read_text_file(const std::wstring& path, bool* missing) {
+    UniqueHandle f(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr));
+    if (missing) *missing = !f && GetLastError() == ERROR_FILE_NOT_FOUND;
     if (!f) return std::nullopt;
     LARGE_INTEGER sz;
     if (!GetFileSizeEx(f.get(), &sz) || sz.QuadPart > 64 * 1024 * 1024) return std::nullopt;
@@ -45,11 +46,19 @@ bool write_text_file(const std::wstring& path, const std::string& text) {
     return MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
 }
 
-ProfileSet load_profiles(std::vector<std::string>* errors) {
-    auto t = read_text_file(profiles_path());
+ProfileSet load_profiles(std::vector<std::string>* errors, bool* unreadable) {
+    bool missing = false;
+    auto t = read_text_file(profiles_path(), &missing);
+    if (unreadable) *unreadable = !t && !missing;
     return t ? ProfileSet::parse(*t, errors) : ProfileSet{};
 }
 
-bool save_profiles(const ProfileSet& set) { return write_text_file(profiles_path(), set.serialize()); }
+bool save_profiles(const ProfileSet& set) {
+    static bool kept = false;
+    const std::wstring path = profiles_path();
+    if (!kept) CopyFileW(path.c_str(), (path + L".bak").c_str(), FALSE);
+    kept = true;
+    return write_text_file(path, set.serialize());
+}
 
 }  // namespace cadence::win

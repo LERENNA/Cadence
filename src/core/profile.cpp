@@ -1,5 +1,7 @@
 #include "profile.h"
+#include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <cstdio>
 #include <string>
 
@@ -28,7 +30,9 @@ Profile default_profile() {
 double Profile::effective_fps(double refresh_hz) const {
     switch (pacer.mode) {
         case Mode::Off: return 0.0;
-        case Mode::VrrOptimized: return vrr_cap_fps(refresh_hz, headroom, headroom_fps);
+        case Mode::VrrOptimized:
+            if (refresh_hz <= 0) return pacer.fps;  // rate unknown (virtual or remote display): keep the last cap
+            return vrr_cap_fps(refresh_hz, headroom, headroom_fps);
         default: return pacer.fps;
     }
 }
@@ -100,6 +104,27 @@ std::string ProfileSet::serialize() const {
     std::string s = "; Cadence profiles. Edit with care; unknown keys are ignored.\n";
     for (const auto& p : profiles) { s += "\n"; s += serialize_profile(p); }
     return s;
+}
+
+void sanitize(Profile& p) {
+    const Profile d = default_profile();
+    auto fix = [](double& v, double lo, double hi, double fallback) { v = std::isfinite(v) ? std::clamp(v, lo, hi) : fallback; };
+    auto in = [](auto e, int last) { return static_cast<int>(e) >= 0 && static_cast<int>(e) <= last; };
+    if (!in(p.pacer.mode, static_cast<int>(Mode::Reflex))) p.pacer.mode = Mode::Off;
+    if (!in(p.pacer.placement, static_cast<int>(Placement::Predictive))) p.pacer.placement = d.pacer.placement;
+    if (!in(p.wait.method, static_cast<int>(WaitMethod::LegacySleep))) p.wait.method = d.wait.method;
+    if (!in(p.headroom, static_cast<int>(Headroom::Fixed))) p.headroom = d.headroom;
+    if (!(p.pacer.fps > 0)) p.pacer.fps = 0;  // also NaN: no limit
+    else fix(p.pacer.fps, 1, 1000, 0);
+    fix(p.headroom_fps, 0.5, 60, d.headroom_fps);
+    fix(p.pacer.guard_us, 0, 5000, d.pacer.guard_us);
+    fix(p.pacer.predictor_decay_us, 0, 1000, d.pacer.predictor_decay_us);
+    fix(p.pacer.sync_offset_us, 0, 8000, d.pacer.sync_offset_us);
+    fix(p.pacer.min_confidence, 0, 1, d.pacer.min_confidence);
+    fix(p.wait.min_spin_us, 0, 5000, d.wait.min_spin_us);
+    fix(p.wait.max_spin_us, p.wait.min_spin_us, 8000, std::max(p.wait.min_spin_us, d.wait.max_spin_us));
+    p.max_frame_latency = std::clamp(p.max_frame_latency, 0, 16);
+    if (p.fg_multiplier < 2 || p.fg_multiplier > 6) p.fg_multiplier = 0;
 }
 
 // ---------------------------------------------------------------- parser
@@ -175,12 +200,15 @@ ProfileSet ProfileSet::parse(std::string_view text, std::vector<std::string>* er
         else if (iequals(k, "min_spin_us")) cur->wait.min_spin_us = d;
         else if (iequals(k, "max_spin_us")) cur->wait.max_spin_us = d;
         else if (iequals(k, "fg_multiplier")) cur->fg_multiplier = (d >= 2 && d <= 6) ? static_cast<int>(d) : 0;
-        else if (iequals(k, "max_frame_latency")) cur->max_frame_latency = static_cast<int>(d);
+        else if (iequals(k, "max_frame_latency")) cur->max_frame_latency = (d >= 0 && d <= 16) ? static_cast<int>(d) : 0;
         if (!ok) err("bad value for " + std::string(k));
     }
     // Drop sections without an exe; they cannot match anything.
     std::erase_if(set.profiles, [](const Profile& p) { return p.exe.empty(); });
-    for (auto& p : set.profiles) if (p.name.empty()) p.name = p.exe;
+    for (auto& p : set.profiles) {
+        if (p.name.empty()) p.name = p.exe;
+        sanitize(p);
+    }
     return set;
 }
 

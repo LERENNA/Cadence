@@ -44,6 +44,9 @@ public:
 
 private:
     bool is_primary(void* sc, Ticks now);
+    bool take_over(IDXGISwapChain* sc, Ticks now);
+    bool tagged(IDXGISwapChain* sc);
+    void hold_device(IDXGISwapChain* sc);
     void inspect(IDXGISwapChain* sc);
     void apply_config_if_changed(IDXGISwapChain* sc, bool force);
     void reconfigure(IDXGISwapChain* sc);
@@ -86,10 +89,18 @@ private:
 
     std::atomic<void*> primary_{nullptr};
     std::atomic<int64_t> primary_last_{0};
+    std::atomic<int64_t> primary_area_{0};
     std::mutex mu_;  // serialises the primary path (normally a single thread)
+    // Other swap chains that present meanwhile: the game's main window among them gets the limiter back.
+    struct Rival { void* sc; int presents; Ticks last; };
+    std::mutex rivals_mu_;
+    Rival rivals_[4] = {};
 
     // Swap chain / display state (primary path only).
     void* inspected_ = nullptr;
+    uint32_t tag_ = 0;       // written into the inspected swap chain; 0 = it does not take tags
+    bool retry_ = false;     // the last present was refused as "still drawing": the next one is the same frame
+    FrameTiming retry_ft_;
     HWND hwnd_ = nullptr;
     bool flip_model_ = false, d3d11_ = false;
     int32_t applied_seq_ = -1;

@@ -16,6 +16,17 @@ struct ComPtr {
     T* operator->() const { return p; }
     explicit operator bool() const { return p != nullptr; }
 };
+
+// Our notes on the game's objects (they vanish with the object, unlike a remembered address).
+constexpr GUID kTagGuid = {0x3f0b8a52, 0x7c1d, 0x4e0e, {0x9a, 0x41, 0x5c, 0xad, 0xe2, 0xce, 0x00, 0x01}};
+constexpr GUID kLatencyGuid = {0x3f0b8a52, 0x7c1d, 0x4e0e, {0x9a, 0x41, 0x5c, 0xad, 0xe2, 0xce, 0x00, 0x02}};
+
+bool uses_driver(Mode m) { return m == Mode::Reflex || m == Mode::FrameGen; }
+
+int64_t area_of(IDXGISwapChain* sc) {
+    DXGI_SWAP_CHAIN_DESC d = {};
+    return SUCCEEDED(sc->GetDesc(&d)) ? static_cast<int64_t>(d.BufferDesc.Width) * d.BufferDesc.Height : 0;
+}
 }  // namespace
 
 Runtime::Runtime(std::unique_ptr<win::SharedBlock> block) : block_(std::move(block)) {
@@ -40,11 +51,51 @@ bool Runtime::is_primary(void* sc, Ticks now) {
             return true;
         }
     }
-    return false;
+    return take_over(static_cast<IDXGISwapChain*>(sc), now);
+}
+
+// A small window (launcher, pop-out, web view) can become primary while the game's main window pauses for a loading
+// screen. When a clearly larger swap chain presents steadily next to the primary one, it gets the limiter.
+bool Runtime::take_over(IDXGISwapChain* sc, Ticks now) {
+    std::unique_lock lk(rivals_mu_, std::try_to_lock);
+    if (!lk) return false;
+    Rival* r = nullptr;
+    for (auto& x : rivals_) if (x.sc == sc) r = &x;
+    if (!r) {
+        r = std::min_element(std::begin(rivals_), std::end(rivals_), [](auto& a, auto& b) { return a.last < b.last; });
+        *r = {sc, 0, now};
+    }
+    if (static_cast<double>(now - r->last) > 0.5 * clock_.freq()) r->presents = 0;
+    r->last = now;
+    if (++r->presents < 30) return false;
+    r->presents = 0;
+    if (static_cast<double>(area_of(sc)) < 1.2 * static_cast<double>(primary_area_.load())) return false;
+    primary_.store(sc);
+    primary_last_.store(now);
+    return true;
+}
+
+// Is this still the swap chain we inspected? A new one can live at the address of an old one.
+bool Runtime::tagged(IDXGISwapChain* sc) {
+    if (sc != inspected_) return false;
+    if (!tag_) return true;
+    uint32_t v = 0;
+    UINT n = sizeof v;
+    return SUCCEEDED(sc->GetPrivateData(kTagGuid, &n, &v)) && n == sizeof v && v == tag_;
+}
+
+void Runtime::hold_device(IDXGISwapChain* sc) {
+    ComPtr<IUnknown> dev;
+    if (FAILED(sc->GetDevice(__uuidof(ID3D12Device), reinterpret_cast<void**>(dev.put())))) sc->GetDevice(__uuidof(ID3D11Device), reinterpret_cast<void**>(dev.put()));
+    reflex_.set_device(dev.p);
 }
 
 void Runtime::inspect(IDXGISwapChain* sc) {
     inspected_ = sc;
+    static uint32_t next_tag = 0;
+    tag_ = ++next_tag;
+    if (FAILED(sc->SetPrivateData(kTagGuid, sizeof tag_, &tag_)) || !tagged(sc)) tag_ = 0;
+    retry_ = false;
     auto& st = shared().status;
     int32_t api = 0;
     DXGI_SWAP_CHAIN_DESC d = {};
@@ -54,6 +105,7 @@ void Runtime::inspect(IDXGISwapChain* sc) {
         st.buffer_count = static_cast<int32_t>(d.BufferCount);
         st.swap_effect = static_cast<int32_t>(d.SwapEffect);
         hwnd_ = d.OutputWindow;
+        primary_area_.store(static_cast<int64_t>(d.BufferDesc.Width) * d.BufferDesc.Height);
         flip_model_ = d.SwapEffect == DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL || d.SwapEffect == DXGI_SWAP_EFFECT_FLIP_DISCARD;
         if (flip_model_) api |= proto::kApiFlipModel;
         if (d.Flags & DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING) api |= proto::kApiTearingFlag;
@@ -78,12 +130,7 @@ void Runtime::inspect(IDXGISwapChain* sc) {
         }
     }
     d3d11_ = (api & proto::kApiD3D11) != 0;
-    {
-        ComPtr<IUnknown> dev;
-        if (FAILED(sc->GetDevice(__uuidof(ID3D12Device), reinterpret_cast<void**>(dev.put())))) sc->GetDevice(__uuidof(ID3D11Device), reinterpret_cast<void**>(dev.put()));
-        reflex_.set_device(dev.p);
-        reflex_set_ = false;
-    }
+    reflex_set_ = false;
     if (GetModuleHandleW(L"sl.dlss_g.dll") || GetModuleHandleW(L"nvngx_dlssg.dll")) api |= proto::kApiFrameGen;
     st.api_flags = api;
     frame_stats_ok_ = false;
@@ -109,14 +156,22 @@ void Runtime::apply_frame_latency(IDXGISwapChain* sc) {
     if (!d3d11_) return;
     ComPtr<IDXGIDevice1> dev;
     if (FAILED(sc->GetDevice(__uuidof(IDXGIDevice1), reinterpret_cast<void**>(dev.put())))) return;
+    // The game's own value is noted on the device: it outlives the swap chain.
+    int32_t noted = -1;
+    UINT n = sizeof noted;
+    if (SUCCEEDED(dev->GetPrivateData(kLatencyGuid, &n, &noted)) && n == sizeof noted) frame_latency_orig_ = noted;
     if (prof_.max_frame_latency > 0) {
         if (frame_latency_orig_ < 0) {
             UINT o = 0;
-            if (SUCCEEDED(dev->GetMaximumFrameLatency(&o))) frame_latency_orig_ = static_cast<int>(o);
+            if (SUCCEEDED(dev->GetMaximumFrameLatency(&o))) {
+                frame_latency_orig_ = static_cast<int>(o);
+                dev->SetPrivateData(kLatencyGuid, sizeof frame_latency_orig_, &frame_latency_orig_);
+            }
         }
         dev->SetMaximumFrameLatency(static_cast<UINT>(std::clamp(prof_.max_frame_latency, 1, 16)));
     } else if (frame_latency_orig_ >= 0) {  // override switched off: restore the game's value
         dev->SetMaximumFrameLatency(static_cast<UINT>(frame_latency_orig_));
+        dev->SetPrivateData(kLatencyGuid, 0, nullptr);
         frame_latency_orig_ = -1;
     }
     shared().status.max_frame_latency_orig = frame_latency_orig_;
@@ -239,6 +294,7 @@ void Runtime::apply_config_if_changed(IDXGISwapChain* sc, bool force) {
         if (s.config_seq.load(std::memory_order_acquire) == seq) {
             applied_seq_ = seq;
             prof_ = win::from_wire(c);
+            if (uses_driver(prof_.pacer.mode)) hold_device(sc);
             cfg_changed = true;
         }
     }
@@ -309,13 +365,19 @@ HRESULT Runtime::on_present(IDXGISwapChain* sc, UINT sync_interval, UINT flags, 
     const Ticks call = clock_.now();
     if (!is_primary(sc, call)) return real();
 
-    std::lock_guard lk(mu_);
-    const bool new_sc = sc != inspected_;
+    // Busy only while the previous primary swap chain is inside its own Present. Never wait for that: it may be waiting
+    // for this thread.
+    std::unique_lock lk(mu_, std::try_to_lock);
+    if (!lk) return real();
+    const bool new_sc = !tagged(sc);
     if (new_sc) inspect(sc);
+    struct Release { Reflex& r; ~Release() { r.set_device(nullptr); } } release_device{reflex_};
+    if (uses_driver(prof_.pacer.mode) || reflex_set_) hold_device(sc);
     apply_config_if_changed(sc, new_sc);
 
     auto& s = shared();
     s.status.presents++;
+    if ((s.status.presents & 63) == 0) primary_area_.store(area_of(sc));  // the game may have resized
     s.status.last_sync_interval = static_cast<int32_t>(sync_interval);
     s.status.last_present_flags = static_cast<int32_t>(flags);
 
@@ -332,7 +394,8 @@ HRESULT Runtime::on_present(IDXGISwapChain* sc, UINT sync_interval, UINT flags, 
         check_frames_++;
     }
     const bool own = !(control_ == Control::GameReflex && multiplier_ > 1);
-    if (own) pacer_.before_present(ft, pe);
+    if (retry_) ft = retry_ft_;  // same frame, presented again: it has already waited for its turn
+    else if (own) pacer_.before_present(ft, pe);
     else ft.flags |= kFramePaced;
 
     proto::FrameRecord rec = {};
@@ -354,6 +417,8 @@ HRESULT Runtime::on_present(IDXGISwapChain* sc, UINT sync_interval, UINT flags, 
     const Ticks start = clock_.now();
     HRESULT hr = real();
     const Ticks end = clock_.now();
+    retry_ = hr == DXGI_ERROR_WAS_STILL_DRAWING;
+    if (retry_) { retry_ft_ = ft; return hr; }  // DXGI_PRESENT_DO_NOT_WAIT and a busy GPU: nothing was shown
     if (control_ == Control::Driver) {  // first let the queue drain, then wait for the frame's turn
         const Ticks t0 = clock_.now();
         if (!reflex_.sleep()) reflex_failed_ = true;

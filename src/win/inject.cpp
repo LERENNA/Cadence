@@ -103,10 +103,13 @@ InjectResult attach(DWORD pid, const Profile& profile) {
             r.error = to_wide(v.reason) + L" Confirm in Cadence that you use this game for single player.";
             return r;
         }
-        // A game that has just started may not have started its anti-cheat yet: look again later.
+    }
+    if (v.level == AntiCheat::Installed || (v.level == AntiCheat::None && v.other_running)) {
+        // A game that has just started may not have started or loaded its anti-cheat yet: look again later.
         const double age = process_age_s(pid);
         if (age >= 0 && age < kSettleSeconds) Sleep(static_cast<DWORD>((kSettleSeconds - age) * 1000));
         v = scan_process(pid);
+        if (v.level == AntiCheat::Installed && !profile.single_player) return attach(pid, profile);  // showed up meanwhile: ask
     }
     if (v.blocked()) { r.error = to_wide(v.reason); return r; }
     auto wow = is_wow64(pid);
@@ -124,7 +127,7 @@ InjectResult attach(DWORD pid, const Profile& profile) {
             if (_wcsicmp(m.c_str(), L"cadence64.dll") == 0 || _wcsicmp(m.c_str(), L"cadence32.dll") == 0) loaded_already = true;
         if (loaded_already) {
             r.block = SharedBlock::open(pid);
-            if (!r.block) { r.error = L"Cadence is already loaded in this game but its control block is not accessible"; return r; }
+            if (!r.block) { r.error = L"Cadence is already loaded in this game but its control block is not accessible. Restart the game and try again"; return r; }
             publish_config(r.block->get(), to_wire(profile));
             r.process.reset(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
             r.ok = true;
@@ -149,6 +152,10 @@ InjectResult attach(DWORD pid, const Profile& profile) {
     }
     if (!loaded) return r;
     if (!wait_init(r.block->get(), 5000)) {
+        if (r.block->get().status.init_state == proto::kInitNotLoaded) {
+            r.error = L"Cadence was loaded but cannot reach its settings in this game. Start Cadence the same way as the game (both as administrator, or both not), then restart the game";
+            return r;
+        }
         r.error = r.block->get().status.init_state == proto::kInitFailed
                       ? L"loaded, but hooking DXGI failed (error " + std::to_wstring(r.block->get().status.last_error) + L")"
                       : L"loaded; DXGI hook not confirmed yet (non-DXGI game or still starting)";

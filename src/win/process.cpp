@@ -146,7 +146,8 @@ static bool holds_many_programs(const std::wstring& dir) {
 std::vector<std::wstring> dir_entries_near(const std::wstring& exe_path) {
     std::vector<std::wstring> out;
     std::wstring dir = dir_of(exe_path);
-    for (int level = 0; level < 3 && !dir.empty(); level++) {
+    // Unreal games start from <root>\Project\Binaries\Win64 and keep anti-cheat in <root>: four levels.
+    for (int level = 0; level < 5 && !dir.empty(); level++) {
         if (dir.size() <= 3) break;  // never list a drive root
         if (level > 0 && holds_many_programs(dir)) break;
         WIN32_FIND_DATAW fd;

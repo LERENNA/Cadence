@@ -64,6 +64,11 @@ public:
     void on_display_change();
     // Keeps the overlay or mini window current, also while the main window is hidden. Returns the wait in ms.
     unsigned tick_overlay();
+    // Work that must go on while the window is hidden or minimised: game closed or restarted, frames of a running
+    // recording, pending saves. Cheap; call it about once a second.
+    void service();
+    bool needs_service() const { return session_ || job_ || dirty_ || unread_; }
+    void flush();  // writes pending changes now (window closes, Windows shuts down)
     void toggle_overlay();
     // Milliseconds the main loop may sleep before the next frame.
     unsigned frame_interval() const;
@@ -139,11 +144,14 @@ private:
     void remove_profile(int index);
     void export_profiles();
     void import_profiles();
-    void save_recording();
+    void stop_recording();
+    void save_recording();  // asks where; only from draw()
     void toggle_autostart();
     void notify(const std::string& msg, int severity = 0);
-    void mark_dirty() { dirty_ = true; dirty_at_ = GetTickCount64(); }
+    void mark_dirty() { dirty_ = true; save_at_ = GetTickCount64() + 600; }
     void save_profiles_now();
+    void retry_profiles();
+    void note_text();
     void load_app_settings();
     void save_app_settings();
     Profile* selected();
@@ -169,7 +177,9 @@ private:
     ProfileSet profiles_;
     int sel_ = -1;
     bool dirty_ = false;
-    ULONGLONG dirty_at_ = 0;
+    ULONGLONG save_at_ = 0;
+    bool unread_ = false;  // profiles.ini exists but could not be read yet: do not write over it
+    ULONGLONG unread_at_ = 0;
     enum class Autostart { Off, On, OtherCopy };  // OtherCopy: the entry starts a different exe
     Autostart autostart_ = Autostart::Off;
     std::vector<win::DisplayInfo> displays_;
@@ -177,6 +187,8 @@ private:
     std::wstring vrr_setting_;
     std::unique_ptr<app::Session> session_;
     std::unique_ptr<app::Watcher> watcher_;
+    struct Recording { std::vector<proto::FrameRecord> frames; double freq = 0, fps = 0; };
+    std::unique_ptr<Recording> recorded_;  // finished, not saved yet
     std::vector<win::ProcessEntry> proc_cache_;
     ULONGLONG proc_cache_at_ = 0;
     std::vector<win::SessionProcess> picker_;

@@ -63,14 +63,8 @@ App2::Hit App2::hit_test(POINT p) const {
 
 void App2::draw() {
     ui::begin_frame();
-    poll_job();
-    // Debounced auto-save of profile edits.
-    if (dirty_ && GetTickCount64() - dirty_at_ > 600) save_profiles_now();
-    if (session_ && !session_->alive()) {
-        notify(u8(session_->exe()) + " closed");
-        close_session();
-    }
-    if (session_) session_->poll();
+    service();
+    if (recorded_) save_recording();
     refresh_stats();
     if (const auto* d = game_display()) vrr_.watch(d->gdi_name, session_ ? session_->pid() : 0);
     if (dismiss_popups_) { ImGui::ClosePopupsOverWindow(nullptr, false); dismiss_popups_ = false; }
@@ -301,6 +295,7 @@ void App2::draw_header(float x, float y, float w) {
     const float left_w = w - field_w - apply_w - gap - 24 * S();
 
     draw_target_button(x, y - 4 * S(), left_w, 0);
+    p = selected();  // the picker may have added a game: the old pointer is gone
 
     // Status line.
     bool is_live = false;
@@ -911,7 +906,7 @@ void App2::draw_toolbar(float x, float y, float w) {
     const float lw = ui::measure(ui::semibold(), ("    " + rl).c_str()).x;
     ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(a.x + (rw - lw) * 0.5f + 4 * S(), a.y + 18 * S()), 4 * S(), session_ ? col::error : col::faint);
     ui::Tip(rec ? "Stop and save the recording as CSV" : "Record every frame's timing to a CSV file");
-    if (pressed) { if (rec) save_recording(); else session_->start_recording(); }
+    if (pressed) { if (rec) stop_recording(); else session_->start_recording(); }
 }
 
 // ================================================================ statistics

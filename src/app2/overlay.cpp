@@ -225,12 +225,18 @@ bool init(HINSTANCE inst, HWND owner, ID3D11Device* dev, ID3D11DeviceContext* ct
     return g_wnd != nullptr;
 }
 
-void shutdown() {
+void set_device(ID3D11Device* dev, ID3D11DeviceContext* ctx) {
     drop(g_rtv);
     drop(g_visual);
     drop(g_target);
     drop(g_dcomp);
     drop(g_sc);
+    g_dev = dev;
+    g_ctx = ctx;
+}
+
+void shutdown() {
+    set_device(nullptr, nullptr);
     if (g_wnd) DestroyWindow(g_wnd);
     g_wnd = nullptr;
 }
@@ -253,6 +259,7 @@ bool take_changes(Settings& s) {
 
 unsigned update(const Settings& s, const Data& d) {
     if (!g_wnd) return INFINITE;
+    if (!g_dev) { hide(); return 1000; }
     if (s.mode == Off) { hide(); g_mode = Off; return INFINITE; }
     HWND game = nullptr;
     if (s.mode == OnGame) {

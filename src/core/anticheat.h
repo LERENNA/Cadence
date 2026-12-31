@@ -16,7 +16,7 @@ namespace cadence {
 struct ScanInput {
     std::string exe_name;                  // e.g. "r5apex.exe"
     std::vector<std::string> modules;      // loaded module file names (empty before launch)
-    std::vector<std::string> dir_entries;  // names in the exe folder and up to two parents
+    std::vector<std::string> dir_entries;  // names in the exe folder and up to four parents
     std::string parent_name;               // parent process file name
     std::vector<std::string> processes;    // names of all running processes (empty before launch)
     bool unreadable = false;               // the running process does not let itself be inspected
@@ -28,6 +28,7 @@ struct ScanVerdict {
     AntiCheat level = AntiCheat::None;
     std::string product;  // e.g. "BattlEye"
     std::string reason;   // for the user, empty for None
+    bool other_running = false;  // some anti-cheat runs on this PC, though nothing ties it to this game
     bool blocked() const { return level == AntiCheat::Active; }
 };
 

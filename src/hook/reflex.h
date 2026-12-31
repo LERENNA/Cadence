@@ -18,7 +18,9 @@ public:
         int fg_multiplier = 0;        // DLSS frame generation: 2, 3, 4...; 0 or 1 = off or not reported
     };
     ~Reflex();
-    void set_device(IUnknown* dev);   // keeps a reference
+    // The game's device, for the calls below. Holds a reference: release it (nullptr) before returning to the game, or a
+    // game that recreates its device after a driver crash cannot.
+    void set_device(IUnknown* dev);
     bool available();                 // loads NVAPI on first use
     Status status();
     // interval_us 0 = no limit. markers: the game sends latency markers (it has its own Reflex).

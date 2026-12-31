@@ -54,6 +54,7 @@ int g_theme = -1;                        // what is applied: bit 0 dark, bit 1 t
 std::unique_ptr<cadence::app2::App2> g_app;
 UINT g_resize_w = 0, g_resize_h = 0;
 bool g_hidden = false, g_quitting = false, g_warp = false;
+bool g_lost = false;  // the graphics device is gone (driver update or crash): make a new one
 float g_scale = 1.0f;
 HWND g_hwnd = nullptr;
 float g_new_scale = 0;  // set by WM_DPICHANGED, applied between frames
@@ -66,7 +67,21 @@ void create_rtv() {
     if (bb) { g_dev->CreateRenderTargetView(bb, nullptr, &g_rtv); bb->Release(); }
 }
 
+void destroy_device() {
+    if (g_ctx) g_ctx->ClearState();
+    auto drop = [](auto*& p) { if (p) { p->Release(); p = nullptr; } };
+    drop(g_rtv);
+    drop(g_dvisual);
+    drop(g_dtarget);
+    drop(g_dcomp);
+    drop(g_sc);
+    if (g_ctx) g_ctx->Flush();
+    drop(g_ctx);
+    drop(g_dev);
+}
+
 bool create_device(HWND hwnd) {
+    g_warp = false;
     const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_0};
     if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels, 2, D3D11_SDK_VERSION, &g_dev, nullptr, &g_ctx))) {
         g_warp = true;
@@ -103,6 +118,39 @@ bool create_device(HWND hwnd) {
     if (FAILED(hr)) return false;
     create_rtv();
     return true;
+}
+
+// After a driver update or crash nothing made with the old device works any more. Returns false while Windows has no
+// device to offer yet (the driver is still being installed): call again later.
+bool recover_device() {
+    static bool down = false;
+    if (!down) {
+        cadence::diag::log("graphics device lost (0x%08lX), making a new one", g_dev ? static_cast<unsigned long>(g_dev->GetDeviceRemovedReason()) : 0ul);
+        cadence::overlay::set_device(nullptr, nullptr);
+        cadence::glass::shutdown();
+        ImGui_ImplDX11_Shutdown();
+        destroy_device();
+        down = true;
+    }
+    if (!create_device(g_hwnd)) { destroy_device(); return false; }
+    g_resize_w = g_resize_h = 0;
+    ImGui_ImplDX11_Init(g_dev, g_ctx);
+    cadence::glass::init(g_dev, g_ctx);
+    cadence::overlay::set_device(g_dev, g_ctx);
+    down = g_lost = false;
+    cadence::diag::log("graphics device ready again%s", g_warp ? " (software)" : "");
+    return true;
+}
+
+// Sizes the window for its monitor: never larger than the screen, never partly outside it.
+void fit_window(HWND hwnd, SIZE unscaled) {
+    RECT r;
+    GetWindowRect(hwnd, &r);
+    MONITORINFO mi = {sizeof mi};
+    if (!GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi)) return;
+    const RECT& a = mi.rcWork;
+    const LONG w = std::min<LONG>(static_cast<LONG>(unscaled.cx * g_scale), a.right - a.left), h = std::min<LONG>(static_cast<LONG>(unscaled.cy * g_scale), a.bottom - a.top);
+    SetWindowPos(hwnd, nullptr, std::clamp(r.left, a.left, a.right - w), std::clamp(r.top, a.top, a.bottom - h), w, h, SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 void style_frame(HWND hwnd) {
@@ -157,6 +205,17 @@ std::wstring exe_path_of(DWORD pid) {
     return r;
 }
 
+// Does the process run as administrator? Unknown counts as yes: only an elevated one hides that from us.
+bool is_elevated(DWORD pid) {
+    HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid), t = nullptr;
+    TOKEN_ELEVATION e = {1};
+    DWORD n = 0;
+    if (p && OpenProcessToken(p, TOKEN_QUERY, &t)) GetTokenInformation(t, TokenElevation, &e, sizeof e, &n);
+    if (t) CloseHandle(t);
+    if (p) CloseHandle(p);
+    return e.TokenIsElevated != 0;
+}
+
 std::wstring file_version(const std::wstring& path) {
     DWORD dummy = 0, sz = GetFileVersionInfoSizeW(path.c_str(), &dummy);
     if (!sz) return L"?";
@@ -191,8 +250,9 @@ void tray_add(HWND hwnd, HINSTANCE inst) {
 int frame_px(HWND h, int metric) { return GetSystemMetricsForDpi(metric, GetDpiForWindow(h)) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, GetDpiForWindow(h)); }
 
 void render_frame() {
-    if (g_in_frame || !g_app || !g_sc) return;
+    if (g_in_frame || g_lost || !g_app || !g_sc) return;
     g_in_frame = true;
+    if (cadence::ui::fonts_stale() && g_new_scale <= 0) g_new_scale = g_scale;
     if (g_new_scale > 0) {  // moved to a monitor with another DPI: rebuild fonts at the new size
         g_scale = g_new_scale;
         g_new_scale = 0;
@@ -206,6 +266,8 @@ void render_frame() {
         g_resize_w = g_resize_h = 0;
         create_rtv();
     }
+    if (!g_rtv) create_rtv();
+    if (!g_rtv) { g_lost = true; g_in_frame = false; return; }
     update_theme(g_hwnd);
     ImGui_ImplDX11_NewFrame();
     ImGui_ImplWin32_NewFrame();
@@ -217,7 +279,8 @@ void render_frame() {
     g_ctx->ClearRenderTargetView(g_rtv, clear);
     cadence::glass::begin_frame(g_rtv);
     ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
-    g_sc->Present(1, 0);
+    const HRESULT hr = g_sc->Present(1, 0);
+    if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET || hr == DXGI_ERROR_DEVICE_HUNG) g_lost = true;
     g_in_frame = false;
 }
 
@@ -229,6 +292,7 @@ void dev_input(WPARAM kind, LPARAM l) {
         case 1: io.AddMousePosEvent(x, y); io.AddMouseButtonEvent(0, true); io.AddMouseButtonEvent(0, false); break;
         case 2: io.AddMouseWheelEvent(0, x); break;
         case 3: io.AddInputCharacter(static_cast<unsigned>(l)); break;
+        case 9: g_lost = true; break;  // as if the graphics driver had crashed
         case 4: io.AddKeyEvent(static_cast<ImGuiKey>(l), true); io.AddKeyEvent(static_cast<ImGuiKey>(l), false); break;
     }
 }
@@ -280,6 +344,7 @@ LRESULT WINAPI WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             if (w == kSizeTimer) { render_frame(); return 0; }
             break;
     }
+    if (m == WM_CHAR && w >= 0x180) cadence::ui::need_glyphs(cadence::win::to_utf8(std::wstring(1, static_cast<wchar_t>(w))));
     if (ImGui_ImplWin32_WndProcHandler(h, m, w, l)) return 1;
     switch (m) {
         case WM_SIZE:
@@ -288,7 +353,10 @@ LRESULT WINAPI WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 g_resize_h = HIWORD(l);
                 if (g_app) g_app->on_resized();
                 if (IsWindowVisible(h)) render_frame();
-            }
+            } else if (g_app) g_app->flush();
+            return 0;
+        case WM_ENDSESSION:  // Windows shuts down: the process ends without further notice
+            if (w && g_app) g_app->flush();
             return 0;
         case WM_SHOWWINDOW:
             g_hidden = (w == FALSE);  // however the window gets shown, rendering resumes
@@ -296,7 +364,10 @@ LRESULT WINAPI WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case WM_GETMINMAXINFO: {
             auto* mm = reinterpret_cast<MINMAXINFO*>(l);
             const SIZE min = g_app ? g_app->min_size() : SIZE{716, 396};
-            mm->ptMinTrackSize = {static_cast<LONG>(min.cx * g_scale), static_cast<LONG>(min.cy * g_scale)};
+            MONITORINFO mi = {sizeof mi};
+            GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi);
+            mm->ptMinTrackSize = {std::min(static_cast<LONG>(min.cx * g_scale), mi.rcWork.right - mi.rcWork.left),
+                                  std::min(static_cast<LONG>(min.cy * g_scale), mi.rcWork.bottom - mi.rcWork.top)};
             return 0;
         }
         case WM_DPICHANGED: {
@@ -340,6 +411,7 @@ LRESULT WINAPI WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case WM_CLOSE:
             if (!g_quitting && g_app && g_app->settings().close_to_tray) {
                 cadence::diag::log("closed to tray");
+                g_app->flush();
                 ShowWindow(h, SW_HIDE);  // keep auto-attach running; tray icon brings it back
                 g_hidden = true;
                 return 0;
@@ -367,23 +439,45 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
     const wchar_t* class_name = dev ? L"Cadence2AppDev" : L"Cadence2App";
     if (dev) cadence::win::set_profiles_path_override(cadence::win::app_data_dir() + L"\\profiles-dev.ini");
     // Single instance (separate from Cadence Classic, so both can be compared).
+    // A copy that runs as administrator may keep its lock out of our reach: "access denied" also means "running".
     HANDLE mtx = CreateMutexW(nullptr, TRUE, mutex_name);
-    if (GetLastError() == ERROR_ALREADY_EXISTS) {
-        HWND other = FindWindowW(class_name, nullptr);
+    const DWORD mtx_err = GetLastError();
+    HWND other = nullptr;
+    bool taken = mtx_err == ERROR_ALREADY_EXISTS || (!mtx && mtx_err == ERROR_ACCESS_DENIED);
+    // No window: that copy is just starting or closing. Wait for either.
+    for (int i = 0; taken && i < 48; i++) {
+        if ((other = FindWindowW(class_name, nullptr)) != nullptr) break;
+        if (mtx) {
+            const DWORD r = WaitForSingleObject(mtx, 250);
+            taken = r != WAIT_OBJECT_0 && r != WAIT_ABANDONED;
+        } else {
+            Sleep(250);
+            mtx = CreateMutexW(nullptr, TRUE, mutex_name);
+            taken = !mtx || GetLastError() == ERROR_ALREADY_EXISTS;
+        }
+    }
+    if (taken && !other) {
+        MessageBoxW(nullptr, L"Cadence is still closing. Please try again in a moment.", L"Cadence", MB_ICONINFORMATION | MB_SETFOREGROUND);
+        return 0;
+    }
+    if (taken) {
         DWORD other_pid = 0;
-        if (other) GetWindowThreadProcessId(other, &other_pid);
+        GetWindowThreadProcessId(other, &other_pid);
         const std::wstring mine = exe_path(nullptr), theirs = other_pid ? exe_path_of(other_pid) : L"";
         const std::wstring my_ver = file_version(mine), their_ver = theirs.empty() ? L"?" : file_version(theirs);
-        const bool same = !theirs.empty() && _wcsicmp(mine.c_str(), theirs.c_str()) == 0 && my_ver == their_ver;
-        if (same || !other_pid) {
+        const bool same = theirs.empty() || (_wcsicmp(mine.c_str(), theirs.c_str()) == 0 && my_ver == their_ver);
+        const bool raise = is_elevated(GetCurrentProcessId()) && other_pid && !is_elevated(other_pid);  // "Run as administrator"
+        if ((same && !raise) || !other_pid) {
             // Same app: ask it to show itself (it may be hidden in the tray). Showing its window
             // from here would bypass its own state and leave it not rendering.
-            if (other) { AllowSetForegroundWindow(ASFW_ANY); PostMessageW(other, WM_SHOW_INSTANCE, 0, 0); }
+            AllowSetForegroundWindow(ASFW_ANY);
+            PostMessageW(other, WM_SHOW_INSTANCE, 0, 0);
             return 0;
         }
         // A different copy (older version / other folder) is running, often hidden in the
         // tray. Without this, launching the new version would silently just poke the old one.
-        std::wstring text = L"Cadence " + their_ver + L" is already running (possibly in the system tray):\n" + theirs +
+        std::wstring text = same ? std::wstring(L"Cadence is already running without administrator rights.\n\nRestart it as administrator?")
+                            : L"Cadence " + their_ver + L" is already running (possibly in the system tray):\n" + theirs +
                             L"\n\nClose it and start Cadence " + my_ver + L" instead?";
         if (MessageBoxW(nullptr, text.c_str(), L"Cadence", MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) != IDYES) return 0;
         if (HANDLE hp = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, other_pid)) {
@@ -391,9 +485,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
             WaitForSingleObject(hp, 5000);
             CloseHandle(hp);
         }
-        CloseHandle(mtx);
+        if (mtx) CloseHandle(mtx);
         mtx = CreateMutexW(nullptr, TRUE, mutex_name);
-        if (GetLastError() == ERROR_ALREADY_EXISTS) {
+        if (!mtx || GetLastError() == ERROR_ALREADY_EXISTS) {
             MessageBoxW(nullptr, L"The other Cadence could not be closed. Exit it from its tray icon and try again.", L"Cadence",
                         MB_ICONWARNING);
             return 0;
@@ -413,6 +507,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
                                 WS_OVERLAPPEDWINDOW & ~WS_SYSMENU, CW_USEDEFAULT, CW_USEDEFAULT,
                                 static_cast<int>(740 * g_scale), static_cast<int>(416 * g_scale), nullptr, nullptr, inst, nullptr);
     g_hwnd = hwnd;
+    g_scale = GetDpiForWindow(hwnd) / 96.0f;  // it may have opened on another monitor than the primary one
+    ChangeWindowMessageFilterEx(hwnd, WM_SHOW_INSTANCE, MSGFLT_ALLOW, nullptr);  // from a normal copy to an elevated one
     style_frame(hwnd);
     if (!create_device(hwnd)) {
         MessageBoxW(hwnd, L"Direct3D 11 is not available.", L"Cadence", MB_ICONERROR);
@@ -431,8 +527,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
     if (!cadence::glass::init(g_dev, g_ctx)) cadence::diag::log("glass shaders unavailable, using plain surfaces");
 
     g_app = std::make_unique<cadence::app2::App2>(hwnd, dev);
-    const SIZE vs = g_app->view_size();
-    SetWindowPos(hwnd, nullptr, 0, 0, static_cast<int>(vs.cx * g_scale), static_cast<int>(vs.cy * g_scale), SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);  // apply the client-drawn frame
+    fit_window(hwnd, g_app->view_size());  // also applies the client-drawn frame
     if (g_app->settings().always_on_top) g_app->set_always_on_top(true);
     if (start_in_tray) g_hidden = true;
     else { ShowWindow(hwnd, show); UpdateWindow(hwnd); }
@@ -452,7 +547,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
     bool running = true;
     while (running) {
         // Hidden in the tray: only wake for messages (auto-attach runs on its own thread).
-        DWORD timeout = std::min<DWORD>(g_hidden ? INFINITE : g_app->frame_interval(), overlay_wait);
+        DWORD timeout = std::min<DWORD>(g_hidden ? (g_app->needs_service() ? 1000 : INFINITE) : g_app->frame_interval(), overlay_wait);
+        if (g_lost) timeout = 500;
         cadence::diag::idle_begin();
         MsgWaitForMultipleObjects(0, nullptr, FALSE, timeout, QS_ALLINPUT);
         cadence::diag::idle_end();
@@ -463,6 +559,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
             if (msg.message == WM_QUIT) running = false;
         }
         if (!running) break;
+        if (!g_lost && g_dev->GetDeviceRemovedReason() != S_OK) g_lost = true;
+        static ULONGLONG recover_at = 0;
+        if (g_lost && GetTickCount64() >= recover_at && !recover_device()) recover_at = GetTickCount64() + 1000;
         const auto& os = g_app->settings().overlay;
         if (!key && os.mode) key = RegisterHotKey(hwnd, kOverlayKey, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'O') != 0;
         static ULONGLONG overlay_at = 0;
@@ -471,7 +570,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
             overlay_at = overlay_wait == INFINITE ? 0 : t + overlay_wait;
         } else overlay_wait = static_cast<unsigned>(overlay_at - t);
         g_hidden = !IsWindowVisible(hwnd);  // source of truth: the window itself
-        if (g_hidden || IsIconic(hwnd)) { cadence::diag::tick(hwnd, g_hidden, false); continue; }
+        if (g_hidden || IsIconic(hwnd) || g_lost) {
+            static ULONGLONG service_at = 0;
+            if (GetTickCount64() >= service_at) { g_app->service(); service_at = GetTickCount64() + 900; }
+            cadence::diag::tick(hwnd, g_hidden, false);
+            continue;
+        }
         cadence::diag::tick(hwnd, g_hidden, true);
         render_frame();
     }
@@ -479,16 +583,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
     cadence::overlay::shutdown();
     g_app.reset();
     cadence::glass::shutdown();
-    ImGui_ImplDX11_Shutdown();
+    if (g_dev) ImGui_ImplDX11_Shutdown();  // not while a lost device is still missing
     ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();
-    if (g_rtv) g_rtv->Release();
-    if (g_dvisual) g_dvisual->Release();
-    if (g_dtarget) g_dtarget->Release();
-    if (g_dcomp) g_dcomp->Release();
-    if (g_sc) g_sc->Release();
-    if (g_ctx) g_ctx->Release();
-    if (g_dev) g_dev->Release();
+    destroy_device();
     UnregisterClassW(wc.lpszClassName, inst);
     if (mtx) CloseHandle(mtx);
     return 0;

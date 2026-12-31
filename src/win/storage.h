@@ -11,9 +11,11 @@ std::wstring app_data_dir();       // created on demand
 std::wstring profiles_path();
 // Use another profiles file (developer/test instances must not touch the user's profiles).
 void set_profiles_path_override(const std::wstring& path);
-ProfileSet load_profiles(std::vector<std::string>* errors = nullptr);
-bool save_profiles(const ProfileSet& set);
-std::optional<std::string> read_text_file(const std::wstring& path);
+// unreadable: set when the file exists but cannot be read right now (locked, network folder not there yet). Do not save
+// over it then.
+ProfileSet load_profiles(std::vector<std::string>* errors = nullptr, bool* unreadable = nullptr);
+bool save_profiles(const ProfileSet& set);  // the first save of a run keeps the previous file as .bak
+std::optional<std::string> read_text_file(const std::wstring& path, bool* missing = nullptr);
 bool write_text_file(const std::wstring& path, const std::string& text);  // atomic replace
 
 }  // namespace cadence::win

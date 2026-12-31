@@ -30,6 +30,8 @@ constexpr int kGraphColumns = 110;
 
 bool init(HINSTANCE inst, HWND owner, ID3D11Device* dev, ID3D11DeviceContext* ctx, bool dev_instance);
 void shutdown();
+// The graphics device was lost (nullptr) or made anew.
+void set_device(ID3D11Device* dev, ID3D11DeviceContext* ctx);
 // Places, shows or hides the window for the settings. Returns the wait in ms until the next update.
 unsigned update(const Settings& s, const Data& d);
 bool visible();

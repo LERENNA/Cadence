@@ -73,6 +73,8 @@ std::vector<DisplayInfo> enumerate_displays() {
                 d.primary = d.x == 0 && d.y == 0;
             }
         }
+        // Virtual and remote displays report 0 or 1 Hz, which means "default", not a rate.
+        if (d.refresh_hz < 10) d.refresh_hz = 0;
         out.push_back(std::move(d));
     }
     return out;

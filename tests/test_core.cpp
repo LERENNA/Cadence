@@ -6,6 +6,7 @@
 // response to real-world lateness - not just arithmetic.
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <functional>
 #include <numeric>
 #include <random>
@@ -567,6 +568,12 @@ TEST(cap_options_vrr_and_fixed) {
     CHECK_NEAR(v[1].fps, 71.994, 1e-9);
     CHECK_NEAR(v[2].fps, 47.996, 1e-9);
     CHECK(cap_options({0, true, {}}).empty());
+    // A virtual display without a refresh rate must not turn "VRR optimized" into 1 FPS.
+    Profile p = default_profile();
+    p.pacer.mode = Mode::VrrOptimized;
+    p.pacer.fps = 60;
+    CHECK_NEAR(p.effective_fps(0), 60, 0);
+    CHECK_NEAR(p.effective_fps(120), 116, 1e-9);
     for (double hz : {60.0, 75.0, 120.0, 144.0, 165.0, 240.0, 360.0})
         for (bool vrr : {false, true}) {
             v = cap_options({hz, vrr, {48, hz}});
@@ -825,6 +832,35 @@ TEST(anticheat_running_is_refused_installed_is_not) {
     // Single-player games with an online part, anti-cheat not running.
     CHECK(level({"eldenring.exe", {}, {"EasyAntiCheat", "start_protected_game.exe"}, "steam.exe", {}}) == A::Installed);
     CHECK(level({"bf4.exe", {}, {"pbsvc.exe"}, "steam.exe", {}}) == A::Installed);
+    // Two products in the folder: the running one counts, whichever is found first.
+    i = {"game.exe", {}, {"EasyAntiCheat", "BattlEye"}, "steam.exe", {"BEService.exe"}};
+    v = scan_for_anticheat(i);
+    CHECK(v.blocked() && v.product == "BattlEye");
+    // Anti-cheat runs, but nothing ties it to this game: not refused, only looked at again later.
+    i = clean; i.processes.push_back("EasyAntiCheat_EOS.exe");
+    v = scan_for_anticheat(i);
+    CHECK(v.level == A::None && v.other_running);
+    CHECK(!scan_for_anticheat(clean).other_running);
+}
+
+TEST(profile_values_are_forced_into_range) {
+    const double inf = std::numeric_limits<double>::infinity(), nan = std::numeric_limits<double>::quiet_NaN();
+    Profile p = default_profile();
+    p.pacer.fps = 0.01; p.pacer.guard_us = -1e12; p.pacer.sync_offset_us = -inf; p.wait.max_spin_us = nan; p.max_frame_latency = 999;
+    p.pacer.mode = static_cast<Mode>(77);
+    sanitize(p);
+    CHECK_NEAR(p.pacer.fps, 1, 0);  // never waits longer than a second
+    CHECK_NEAR(p.pacer.guard_us, 0, 0);
+    CHECK(std::isfinite(p.pacer.sync_offset_us) && p.pacer.sync_offset_us >= 0);
+    CHECK(std::isfinite(p.wait.max_spin_us) && p.wait.max_spin_us >= p.wait.min_spin_us);
+    CHECK(p.max_frame_latency == 16 && p.pacer.mode == Mode::Off);
+    for (double bad : {nan, -5.0, 0.0, -inf}) { p.pacer.fps = bad; sanitize(p); CHECK_NEAR(p.pacer.fps, 0, 0); }
+    p.pacer.fps = 47.952; sanitize(p);
+    CHECK_NEAR(p.pacer.fps, 47.952, 0);  // good values stay exactly as they are
+    const ProfileSet set = ProfileSet::parse("[profile]\nexe=a.exe\nmode=precision\nfps=0.001\nguard_us=1e300\n");
+    CHECK(set.profiles.size() == 1);
+    CHECK_NEAR(set.profiles[0].pacer.fps, 1, 0);
+    CHECK_NEAR(set.profiles[0].pacer.guard_us, 5000, 0);
 }
 
 // ============================================================== benchmark analysis

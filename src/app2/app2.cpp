@@ -1,4 +1,5 @@
 #include "app2.h"
+#include "widgets.h"
 #include <commdlg.h>
 #include <algorithm>
 #include <cmath>
@@ -87,7 +88,7 @@ std::string display_name(const Profile& p) {
 App2::App2(HWND hwnd, bool dev) : hwnd_(hwnd), dev_(dev) {
     settings_file_ = win::app_data_dir() + (dev ? L"\\cadence-dev.ini" : L"\\cadence.ini");
     std::vector<std::string> errs;
-    profiles_ = win::load_profiles(&errs);
+    profiles_ = win::load_profiles(&errs, &unread_);
     for (auto& e : errs) notify("profiles.ini " + e, 2);
     load_app_settings();
     sel_ = -1;
@@ -95,7 +96,9 @@ App2::App2(HWND hwnd, bool dev) : hwnd_(hwnd), dev_(dev) {
     if (sel_ < 0 && !profiles_.profiles.empty()) sel_ = 0;
     if (std::wstring cmd = autostart_command(); !cmd.empty())
         autostart_ = cmd.find(own_exe()) != std::wstring::npos ? Autostart::On : Autostart::OtherCopy;
+    if (unread_) notify("Your saved games cannot be read right now. Cadence keeps trying and does not overwrite them.", 1);
     on_display_change();
+    note_text();
     watcher_ = std::make_unique<app::Watcher>(hwnd_, WM_CADENCE2_WATCH);
     watcher_->set_profiles(profiles_);
     watcher_->start();
@@ -104,8 +107,50 @@ App2::App2(HWND hwnd, bool dev) : hwnd_(hwnd), dev_(dev) {
 App2::~App2() {
     if (job_ && job_->th.joinable()) job_->th.join();
     watcher_.reset();
+    if (unread_) retry_profiles();
+    flush();
+}
+
+void App2::flush() {
     if (dirty_) save_profiles_now();
     save_app_settings();
+}
+
+void App2::service() {
+    poll_job();
+    const ULONGLONG t = GetTickCount64();
+    if (unread_ && t >= unread_at_) retry_profiles();
+    // Debounced auto-save of profile edits.
+    if (dirty_ && t >= save_at_) save_profiles_now();
+    if (session_ && !session_->alive()) {
+        notify(u8(session_->exe()) + " closed");
+        close_session();
+    }
+    if (session_) session_->poll();
+}
+
+void App2::retry_profiles() {
+    unread_at_ = GetTickCount64() + 2000;
+    bool still = false;
+    ProfileSet disk = win::load_profiles(nullptr, &still);
+    if (still) return;
+    unread_ = false;
+    const std::string sel = selected() ? selected()->exe : cfg_.selected;
+    disk.merge(profiles_);  // games added meanwhile win
+    profiles_ = std::move(disk);
+    const Profile* p = profiles_.find(sel);
+    sel_ = p ? static_cast<int>(p - profiles_.profiles.data()) : profiles_.profiles.empty() ? -1 : 0;
+    buf_for_ = fps_box_for_ = -2;
+    note_text();
+    watcher_->set_profiles(profiles_);
+    if (dirty_) save_profiles_now();
+    diag::log("profiles read after all: %d", static_cast<int>(profiles_.profiles.size()));
+}
+
+// Tells the font code which characters the window will show (names can be in any script).
+void App2::note_text() {
+    for (auto& p : profiles_.profiles) for (auto* s : {&p.name, &p.exe, &p.path, &p.args}) ui::need_glyphs(*s);
+    for (auto& d : displays_) ui::need_glyphs(u8(d.monitor));
 }
 
 void App2::load_app_settings() {
@@ -192,12 +237,10 @@ void App2::toggle_overlay() {
 unsigned App2::tick_overlay() {
     if (overlay::take_changes(cfg_.overlay)) save_app_settings();
     if (!cfg_.overlay.mode) return overlay::update(cfg_.overlay, odata_);
-    poll_job();
-    if (session_ && !session_->alive()) { notify(u8(session_->exe()) + " closed"); close_session(); }
+    service();
     overlay::Data& d = odata_;
     if (!session_) d = {};
     else {
-        session_->poll();
         refresh_stats();
         if (const auto* g = game_display()) vrr_.watch(g->gdi_name, session_->pid());
         const auto& rec = session_->recent();
@@ -265,7 +308,8 @@ void App2::on_resized() {
 }
 
 void App2::notify(const std::string& msg, int severity) {
-    std::erase_if(notes_, [&](auto& n) { return n.text == msg; });  // repeat = refresh, not a second toast
+    ui::need_glyphs(msg);
+    for (auto& n : notes_) if (n.text == msg) { n.until = now_s() + (severity ? 14.0 : 4.0); return; }  // repeat = stays longer
     notes_.push_back({msg, severity, now_s(), now_s() + (severity ? 14.0 : 4.0), ++note_id_});
     if (notes_.size() > 3) notes_.erase(notes_.begin());
     diag::log("message (%d): %s", severity, msg.c_str());
@@ -283,8 +327,14 @@ void App2::select(int index) {
 }
 
 void App2::save_profiles_now() {
-    if (win::save_profiles(profiles_)) dirty_ = false;
-    else notify("Could not write " + u8(win::profiles_path()), 2);
+    note_text();
+    if (unread_) dirty_ = true;  // saved once the existing file could be read
+    else if (win::save_profiles(profiles_)) dirty_ = false;
+    else {
+        dirty_ = true;
+        save_at_ = GetTickCount64() + 10000;  // try again, but not on every frame
+        notify("Could not write " + u8(win::profiles_path()), 2);
+    }
     watcher_->set_profiles(profiles_);
 }
 
@@ -336,6 +386,7 @@ void App2::refresh_picker() {
         if (!dup) unique.push_back(std::move(p));
     }
     picker_.swap(unique);
+    for (auto& p : picker_) { ui::need_glyphs(u8(p.exe)); ui::need_glyphs(u8(p.title)); }
     picker_at_ = GetTickCount64();
 }
 
@@ -343,6 +394,7 @@ void App2::on_watch_event() {
     for (auto& ev : watcher_->take_events()) {
         if (ev.result.needs_confirm) { ask_exe_ = u8(ev.exe); ask_product_ = ev.result.anticheat; continue; }
         notify(u8(ev.message), ev.attached ? 0 : 2);
+        if (session_ && !session_->alive()) close_session();  // the same game, started again before we looked
         if (ev.attached && !session_) {
             session_ = std::make_unique<app::Session>(std::move(ev.result), ev.exe);
             if (const Profile* p = profiles_.find(u8(ev.exe))) select(static_cast<int>(p - profiles_.profiles.data()));
@@ -493,7 +545,7 @@ void App2::stop_limiter() {
 
 void App2::close_session() {
     if (!session_) return;
-    if (session_->recording()) save_recording();
+    if (session_->recording()) stop_recording();
     // The hook DLL stays in the game and keeps the last applied limit; only the view disconnects.
     watcher_->forget(session_->pid());
     session_.reset();
@@ -563,16 +615,25 @@ void App2::import_profiles() {
     notify("Imported " + std::to_string(n) + " profiles");
 }
 
-void App2::save_recording() {
+void App2::stop_recording() {
     if (!session_) return;
-    auto recs = session_->stop_recording();
-    if (recs.empty()) { notify("Nothing recorded", 1); return; }
+    auto r = std::make_unique<Recording>();
+    r->frames = session_->stop_recording();
+    r->freq = session_->qpc_freq();
+    r->fps = session_->shared().status.effective_fps;
+    if (r->frames.empty()) { notify("Nothing recorded", 1); return; }
+    recorded_ = std::move(r);  // draw() asks where to save it
+}
+
+void App2::save_recording() {
+    const auto r = std::move(recorded_);
+    if (!r) return;
     std::wstring f = file_dialog(hwnd_, true, L"CSV (*.csv)\0*.csv\0", L"csv", L"cadence-recording.csv");
     if (f.empty()) return;
-    RecordSummary s = summarize_records(recs, session_->qpc_freq(), session_->shared().status.effective_fps);
-    bool ok = win::write_text_file(f, records_to_csv(recs, session_->qpc_freq())) &&
+    RecordSummary s = summarize_records(r->frames, r->freq, r->fps);
+    bool ok = win::write_text_file(f, records_to_csv(r->frames, r->freq)) &&
               win::write_text_file(f + L".summary.txt", summary_to_text(s));
-    notify(ok ? "Saved " + std::to_string(recs.size()) + " frames" : "Could not write the recording", ok ? 0 : 2);
+    notify(ok ? "Saved " + std::to_string(r->frames.size()) + " frames" : "Could not write the recording", ok ? 0 : 2);
 }
 
 }  // namespace cadence::app2

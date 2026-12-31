@@ -9,6 +9,10 @@
 
 namespace cadence::win {
 
+// No single wait is longer than this, whatever the settings say: a wait cannot be interrupted, and a game that does not
+// present for seconds looks frozen. (1 FPS, the lowest rate, needs one second.)
+static constexpr double kMaxWaitS = 1.1;
+
 WinWaiter::WinWaiter() {
     LARGE_INTEGER f;
     QueryPerformanceFrequency(&f);
@@ -69,6 +73,7 @@ WaitResult WinWaiter::wait_until_coarse(Ticks target) {
     WaitResult r;
     if (method_ == WaitMethod::LegacySleep) return wait_until(target);
     const Ticks start = now();
+    target = std::min(target, start + static_cast<Ticks>(kMaxWaitS * freq_));
     // Aim early by the expected oversleep so the wake-up lands near (mostly before) the target.
     const double early = peak_ + 50e-6 * freq_;
     const double sleep_ticks = static_cast<double>(target - start) - early;
@@ -89,6 +94,7 @@ WaitResult WinWaiter::wait_until(Ticks target) {
     Ticks t = now();
     if (t >= target) return r;
     const Ticks start = t;
+    target = std::min(target, start + static_cast<Ticks>(kMaxWaitS * freq_));
 
     if (method_ == WaitMethod::LegacySleep) {
         // Conventional limiter: sleep in whole milliseconds, no spin. Typically wakes late.

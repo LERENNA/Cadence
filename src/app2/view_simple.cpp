@@ -135,7 +135,7 @@ void App2::draw_display_popup() {
         const float w = std::min(360 * S(), ImGui::GetMainViewport()->Size.x - 64 * S());
         if (const auto* d = game_display()) {
             const ImVec2 o = ImGui::GetCursorScreenPos();
-            const std::string name = (d->monitor.empty() ? "Display" : u8(d->monitor)) + ", " + num(d->refresh_hz, "%.2f") + " Hz";
+            const std::string name = (d->monitor.empty() ? "Display" : u8(d->monitor)) + ", " + (d->refresh_hz > 0 ? num(d->refresh_hz, "%.2f") + " Hz" : "refresh rate unknown");
             ui::text_at(ImVec2(o.x + 12 * S(), o.y + 8 * S()), ui::semibold(), col::text, name.c_str());
             ImGui::SetCursorScreenPos(ImVec2(o.x + 12 * S(), o.y + 32 * S()));
             ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + w - 24 * S());
@@ -167,6 +167,7 @@ void App2::draw_simple() {
 
     // ---- left: game, number, suggestions, button
     draw_target_button(x, top - 2 * S(), lw, 0);
+    p = selected();  // the picker may have added a game: the old pointer is gone
     bool is_live = false;
     const std::string status = status_text(&is_live);
     const float sy = top + 34 * S();

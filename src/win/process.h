@@ -37,7 +37,7 @@ std::optional<bool> is_wow64(DWORD pid);
 bool process_alive(DWORD pid);
 double process_age_s(DWORD pid);  // seconds since it started, -1 if unknown
 
-// Names in the executable's folder and its two parents (anti-cheat installs sit there). Stops at
+// Names in the executable's folder and up to four parents (anti-cheat installs sit there). Stops at
 // folders that hold many games, so a neighbour's files are not mistaken for this game's.
 std::vector<std::wstring> dir_entries_near(const std::wstring& exe_path);
 

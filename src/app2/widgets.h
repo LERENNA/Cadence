@@ -60,6 +60,10 @@ constexpr const char* win_close = "\xEE\xA2\xBB";   // E8BB
 
 // (Re)builds fonts and style for a UI scale. Call again when the DPI changes.
 void apply_theme(float scale);
+// Inter covers Latin only. Text from outside (window titles, paths, Windows' messages) is announced here; characters
+// it lacks are then taken from Windows' own fonts. fonts_stale(): call apply_theme() again before the next frame.
+void need_glyphs(const std::string& text);
+bool fonts_stale();
 // translucent: the window lets the desktop show through (needs Windows 11 and transparency effects).
 void set_theme(bool dark, bool translucent);
 bool dark();

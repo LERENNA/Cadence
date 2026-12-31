@@ -54,6 +54,9 @@ public:
     static ProfileSet parse(std::string_view text, std::vector<std::string>* errors = nullptr);
 };
 
+// Forces every number into the range the app offers. Values from files, the command line or an older
+// version must never make a game wait for minutes.
+void sanitize(Profile& p);
 std::string serialize_profile(const Profile& p);
 bool iequals(std::string_view a, std::string_view b);
 

@@ -162,7 +162,59 @@ void set_theme(bool is_dark, bool translucent) {
     c[ImGuiCol_ModalWindowDimBg] = is_dark ? ImVec4(0, 0, 0, 0.45f) : ImVec4(0.75f, 0.78f, 0.84f, 0.45f);
 }
 
+namespace {
+constexpr ImWchar kTextRanges[] = {0x0020, 0x017F, 0x2010, 0x2027, 0x20AC, 0x20AC, 0x2122, 0x2122, 0x2190, 0x2193, 0x2212, 0x2212, 0};
+std::vector<bool> g_extra;    // characters needed beyond those, by code
+int g_extra_count = 0;
+bool g_stale = false;
+
+// Windows' fonts for other scripts, in the order that suits the user's language (Chinese and Japanese share codes).
+const std::vector<std::vector<char>>& fallback_fonts() {
+    static std::vector<std::vector<char>> files;
+    if (!files.empty()) return files;
+    std::vector<const wchar_t*> names = {L"segoeui.ttf", L"msyh.ttc", L"YuGothR.ttc", L"malgun.ttf", L"msjh.ttc", L"LeelawUI.ttf", L"Nirmala.ttc", L"Nirmala.ttf"};
+    const LANGID lang = GetUserDefaultUILanguage();
+    if (PRIMARYLANGID(lang) == LANG_JAPANESE) std::swap(names[1], names[2]);
+    else if (PRIMARYLANGID(lang) == LANG_KOREAN) std::swap(names[1], names[3]);
+    else if (PRIMARYLANGID(lang) == LANG_CHINESE && SUBLANGID(lang) != SUBLANG_CHINESE_SIMPLIFIED) std::swap(names[1], names[4]);
+    wchar_t dir[MAX_PATH] = L"C:\\Windows";
+    GetWindowsDirectoryW(dir, MAX_PATH);
+    for (const wchar_t* n : names) {
+        HANDLE f = CreateFileW((std::wstring(dir) + L"\\Fonts\\" + n).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (f == INVALID_HANDLE_VALUE) continue;
+        LARGE_INTEGER size = {};
+        GetFileSizeEx(f, &size);
+        std::vector<char> data(static_cast<size_t>(size.QuadPart));
+        DWORD got = 0;
+        if (size.QuadPart > 0 && size.QuadPart < 64 * 1024 * 1024 && ReadFile(f, data.data(), static_cast<DWORD>(data.size()), &got, nullptr) && got == data.size())
+            files.push_back(std::move(data));
+        CloseHandle(f);
+    }
+    return files;
+}
+}  // namespace
+
+void need_glyphs(const std::string& text) {
+    const char *s = text.c_str(), *end = s + text.size();
+    while (s < end) {
+        unsigned c = 0;
+        s += std::max(1, ImTextCharFromUtf8(&c, s, end));
+        if (c < 0x180 || c >= 0xFFFD || (c >= 0xD800 && c < 0xF900)) continue;
+        bool have = false;
+        for (const ImWchar* r = kTextRanges; r[0]; r += 2) have |= c >= r[0] && c <= r[1];
+        if (have) continue;
+        if (g_extra.empty()) g_extra.resize(0x10000);
+        if (g_extra[c] || g_extra_count >= 2500) continue;  // bounded, so the font texture stays small
+        g_extra[c] = true;
+        g_extra_count++;
+        g_stale = true;
+    }
+}
+
+bool fonts_stale() { return g_stale; }
+
 void apply_theme(float scale) {
+    g_stale = false;
     g_scale = scale;
     BOOL anim = TRUE;
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &anim, 0);
@@ -170,7 +222,15 @@ void apply_theme(float scale) {
 
     ImFontAtlas* fa = ImGui::GetIO().Fonts;
     fa->Clear();
-    static const ImWchar text_ranges[] = {0x0020, 0x017F, 0x2010, 0x2027, 0x20AC, 0x20AC, 0x2122, 0x2122, 0x2190, 0x2193, 0x2212, 0x2212, 0};
+    static std::vector<ImWchar> extra;  // must live until the fonts are built
+    extra.clear();
+    for (size_t i = 0; i < g_extra.size(); i++) {
+        if (!g_extra[i]) continue;
+        const ImWchar c = static_cast<ImWchar>(i);
+        if (!extra.empty() && extra.back() == c - 1) extra.back() = c;
+        else { extra.push_back(c); extra.push_back(c); }
+    }
+    extra.push_back(0);
     static const ImWchar num_ranges[] = {0x0020, 0x007E, 0x00B5, 0x00B5, 0x2013, 0x2013, 0x2212, 0x2212, 0};
     static const ImWchar icon_ranges[] = {0xE700, 0xF8FF, 0};
     // Inter (SIL OFL), embedded: the closest free relative of Apple's system font. Its digits are
@@ -186,10 +246,21 @@ void apply_theme(float scale) {
         c.SizePixels = snap(size * scale);
         return fa->AddFontDefault(&c);
     };
-    g_body = add(IDR_FONT_REGULAR, 16.0f, text_ranges);  // first font = ImGui default
-    g_small = add(IDR_FONT_REGULAR, 14.5f, text_ranges);
-    g_semibold = add(IDR_FONT_SEMIBOLD, 16.0f, text_ranges);
-    g_title = add(IDR_FONT_DISPLAY, 26.0f, text_ranges);
+    auto text_font = [&](int res, float size) {
+        ImFont* f = add(res, size, kTextRanges);
+        if (extra.size() < 2) return f;
+        for (const auto& data : fallback_fonts()) {  // each adds the characters the ones before it lack
+            ImFontConfig c;
+            c.FontDataOwnedByAtlas = false;
+            c.MergeMode = true;
+            fa->AddFontFromMemoryTTF(const_cast<char*>(data.data()), static_cast<int>(data.size()), snap(size * scale), &c, extra.data());
+        }
+        return f;
+    };
+    g_body = text_font(IDR_FONT_REGULAR, 16.0f);  // first font = ImGui default
+    g_small = text_font(IDR_FONT_REGULAR, 14.5f);
+    g_semibold = text_font(IDR_FONT_SEMIBOLD, 16.0f);
+    g_title = text_font(IDR_FONT_DISPLAY, 26.0f);
     g_num_xl = add(IDR_FONT_DISPLAY, 70.0f, num_ranges);
     g_num_l = add(IDR_FONT_DISPLAY, 30.0f, num_ranges);
     g_num_m = add(IDR_FONT_MEDIUM, 18.0f, num_ranges);
